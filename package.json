@@ -1,0 +1,9 @@
+{
+  "name": "task-calender",
+  "private": true,
+  "scripts": {
+    "build": "node dev/build.js",
+    "demo": "node dev/server.js",
+    "test": "node --test test/*.test.js"
+  }
+}

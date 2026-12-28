@@ -1,0 +1,51 @@
+# Task Tracker
+
+A simple employee task calendar that installs on the phone (PWA). Data is kept in your own Google Sheet.
+
+- **Admin** creates logins, gives daily, weekly and monthly tasks, sets leave days and holidays, and sees everyone's tracker.
+- **Employee** ticks their own tasks and sees only their own tracker.
+
+## Setup
+
+### 1. Google Sheet and backend
+
+1. Create a new Google Sheet. Keep it private: do not share it with employees.
+2. Open **Extensions > Apps Script**. Delete what is there and paste all of [`apps-script/Code.gs`](apps-script/Code.gs). Save.
+3. Choose the function `setup` at the top and press **Run**. Allow the permissions. Google shows an "unverified app" warning because this is your own script: choose **Advanced > Go to project**.
+4. The **Execution log** shows the admin username and password. Note them down.
+5. Choose **Deploy > New deployment > Web app**. Set *Execute as* to **Me** and *Who has access* to **Anyone**. Deploy and copy the web app URL, which ends in `/exec`.
+
+"Anyone" only lets the app reach the script. Every request still needs a login.
+
+### 2. App
+
+1. Paste the URL into [`docs/config.js`](docs/config.js) and commit.
+2. In GitHub open **Settings > Pages**, choose **Deploy from a branch**, pick the branch and the `/docs` folder.
+3. Open the Pages link, log in as admin, and change the password in **Profile**.
+
+### 3. Employees
+
+Create their logins in **Settings**, add tasks in **Tasks**, then send them the link. On the phone they choose **Add to Home Screen** and turn on reminders in **Profile**. On iPhone, reminders work only from the installed app.
+
+## Rules
+
+| | Rule |
+|---|---|
+| Tick | Counts at once, no approval |
+| Late | Can be ticked until the day after the day, week or month ends. Then only the admin can change it |
+| Week | Monday to Sunday, counted in the month that holds its Thursday |
+| Leave | Weekly leave and holidays are not counted |
+| Reminder | Once a day, at the hour set in Settings, on working days. Daily tasks every day; weekly and monthly tasks from the last working day of the week or month |
+| Score | Done ÷ (done + overdue + missed). Work still open today does not lower it |
+
+The time zone is India. Change `TIME_ZONE` at the top of the script if needed.
+
+## Good to know
+
+- **Lost admin password:** run `resetAdminPassword` in Apps Script and read the log.
+- **Updating the backend:** paste the new `Code.gs`, then **Deploy > Manage deployments > Edit > New version**. The URL stays the same.
+- Apps Script is slower than a normal server and has daily limits, so this suits a small team.
+
+## Development
+
+Needs Node 22 or newer, nothing to install. `npm run demo` runs the app with sample data, `npm test` runs the tests, and `npm run build` regenerates `apps-script/Code.gs` after changing `server/` or `docs/logic.js`.

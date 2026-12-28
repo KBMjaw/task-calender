@@ -1,0 +1,171 @@
+const test = require('node:test'), assert = require('node:assert'), crypto = require('crypto'), fs = require('fs'), path = require('path');
+const Logic = require('../docs/logic');
+const createBackend = require('../dev/gas-mock');
+const { bundle } = require('../dev/build');
+
+const settings = { weeklyOff: [0], holidays: {} };
+const ok = r => { assert.ok(r.ok, r.error); return r.data; };
+
+function office() {
+  const b = createBackend();
+  b.setNow('2026-12-01T05:00:00Z'); // Tuesday 10:30 in India
+  b.context.setup();
+  const password = b.logs[0].match(/Password: (\S+)/)[1];
+  const admin = ok(b.call('login', { username: 'admin', password })).token;
+  for (const username of ['priya', 'ravi']) ok(b.call('createUser', { name: username, username, password: 'secret1' }, admin));
+  const users = ok(b.call('state', {}, admin)).users;
+  const priya = ok(b.call('login', { username: 'Priya ', password: 'secret1' })).token;
+  const ravi = ok(b.call('login', { username: 'ravi', password: 'secret1' })).token;
+  const add = (title, type) => {
+    ok(b.call('addTask', { title, type, userIds: [users[0].id] }, admin));
+    return ok(b.call('state', {}, admin)).tasks.at(-1).id;
+  };
+  const tick = (taskId, period, token = priya, done = true) => b.call('tick', { taskId, period, done }, token);
+  return { b, admin, priya, ravi, users, add, tick };
+}
+
+test('apps-script/Code.gs is up to date', () => {
+  assert.equal(fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8'), bundle());
+});
+
+test('every week belongs to exactly one month', () => {
+  const weeks = [];
+  for (let m = '2024-01'; m < '2032-01'; m = Logic.addMonths(m, 1)) {
+    const w = Logic.weeksOfMonth(m);
+    assert.ok(w.length === 4 || w.length === 5);
+    weeks.push(...w);
+  }
+  weeks.slice(1).forEach((w, i) => assert.equal(w, Logic.addDays(weeks[i], 7)));
+});
+
+test('status: grace day, lock, leave and stopped tasks', () => {
+  const t = { type: 'daily', start: '2026-12-01', end: '' };
+  const s = (p, today, set = settings) => Logic.status(t, p, false, today, set);
+  assert.equal(s('2026-12-02', '2026-12-02'), 'pending');
+  assert.equal(s('2026-12-02', '2026-12-03'), 'late');
+  assert.equal(s('2026-12-02', '2026-12-04'), 'missed');
+  assert.equal(s('2026-12-06', '2026-12-10'), 'off');
+  assert.equal(s('2026-12-08', '2026-12-10', { ...settings, holidays: { '2026-12-08': 'x' } }), 'off');
+  assert.equal(s('2026-11-30', '2026-12-10'), 'none');
+  assert.equal(Logic.status({ ...t, end: '2026-12-02' }, '2026-12-03', false, '2026-12-05', settings), 'none');
+});
+
+test('reminders chase weekly and monthly work only at the end', () => {
+  const w = [{ id: 'w', type: 'weekly', start: '2026-12-01', end: '' }];
+  const m = [{ id: 'm', type: 'monthly', start: '2026-12-01', end: '' }];
+  assert.equal(Logic.reminders(w, {}, '2026-12-11', settings).weekly, 0);
+  assert.equal(Logic.reminders(w, {}, '2026-12-12', settings).weekly, 1); // Saturday
+  assert.equal(Logic.reminders(w, {}, '2026-12-14', settings).late, 1); // Monday grace
+  assert.equal(Logic.reminders(w, { 'w|2026-12-07': 1 }, '2026-12-12', settings).weekly, 0);
+  assert.equal(Logic.reminders(m, {}, '2026-12-30', settings).monthly, 0);
+  assert.equal(Logic.reminders(m, {}, '2026-12-31', settings).monthly, 1);
+  assert.equal(Logic.reminders(m, {}, '2027-01-01', settings).late, 1);
+});
+
+test('employee can tick today and yesterday; older days need the admin', () => {
+  const { b, admin, priya, add, tick } = office();
+  const id = add('Open shop', 'daily');
+  ok(tick(id, '2026-12-01'));
+  ok(tick(id, '2026-12-01')); // repeat is harmless
+  assert.equal(b.sheets['Done 2026-12'].data.length, 2);
+  assert.equal(tick(id, '2026-12-02').ok, false, 'future');
+  b.setNow('2026-12-02T05:00:00Z');
+  ok(tick(id, '2026-12-01', priya, false));
+  ok(tick(id, '2026-12-01'));
+  b.setNow('2026-12-04T05:00:00Z');
+  assert.match(tick(id, '2026-12-02').error, /locked/);
+  ok(tick(id, '2026-12-02', admin));
+  assert.deepEqual(ok(b.call('state', {}, priya)).done.sort(), [`${id}|2026-12-01`, `${id}|2026-12-02`]);
+});
+
+test('a week across two months stays ticked in both', () => {
+  const { b, priya, add, tick } = office();
+  const id = add('Stock count', 'weekly');
+  b.setNow('2026-12-30T05:00:00Z');
+  ok(tick(id, '2026-12-28'));
+  assert.equal(tick(id, '2026-12-29').ok, false, 'not a Monday');
+  b.setNow('2027-01-02T05:00:00Z');
+  assert.deepEqual(ok(b.call('state', {}, priya)).done, [`${id}|2026-12-28`]);
+});
+
+test('employees cannot see or change anything that is not theirs', () => {
+  const { b, ravi, users, add, tick } = office();
+  const id = add('Private task', 'daily');
+  assert.equal(tick(id, '2026-12-01', ravi).ok, false);
+  const s = ok(b.call('state', {}, ravi));
+  assert.deepEqual([s.tasks, s.users], [[], []]);
+  for (const a of ['createUser', 'resetPassword', 'setActive', 'addTask', 'renameTask', 'stopTask', 'saveSettings', 'addHoliday', 'removeHoliday']) {
+    assert.equal(b.call(a, { userId: users[0].id, taskId: id }, ravi).error, 'Admin only', a);
+  }
+  assert.equal(b.call('state').code, 'auth');
+  assert.equal(b.call('constructor').error, 'Unknown action');
+});
+
+test('logins: lockout, reset, deactivate, expiry', () => {
+  const { b, admin, priya, ravi, users, add } = office();
+  const id = add('Open shop', 'daily');
+  for (let i = 0; i < 5; i++) assert.match(b.call('login', { username: 'ravi', password: 'x' }).error, /Wrong/);
+  assert.match(b.call('login', { username: 'ravi', password: 'secret1' }).error, /Too many/);
+  ok(b.call('resetPassword', { userId: users[1].id, password: 'another1' }, admin));
+  assert.equal(b.call('state', {}, ravi).code, 'auth');
+  ok(b.call('setActive', { userId: users[0].id, active: false }, admin));
+  assert.equal(b.call('state', {}, priya).code, 'auth');
+  assert.equal(b.call('login', { username: 'priya', password: 'secret1' }).ok, false);
+  assert.equal(ok(b.call('state', {}, admin)).tasks.find(t => t.id === id).end, '2026-11-30');
+  b.setNow('2027-03-01T05:00:00Z');
+  assert.equal(b.call('state', {}, admin).code, 'auth');
+});
+
+test('changing a password keeps this device logged in only', () => {
+  const { b, priya } = office();
+  assert.equal(b.call('changePassword', { current: 'no', password: 'newpass1' }, priya).ok, false);
+  const { token } = ok(b.call('changePassword', { current: 'secret1', password: 'newpass1' }, priya));
+  ok(b.call('state', {}, token));
+  assert.equal(b.call('state', {}, priya).code, 'auth');
+});
+
+test('sheet formulas cannot be typed in; setup can be repeated', () => {
+  const { b, admin, add } = office();
+  add('=IMPORTXML("x")', 'daily');
+  assert.equal(b.sheets.Tasks.data[1][2], 'IMPORTXML("x")');
+  b.context.setup();
+  assert.equal(b.sheets.Users.data.length, 4);
+  assert.equal(b.triggers.length, 1);
+  ok(b.call('state', {}, admin));
+});
+
+test('push reminder: right people, once, validly signed', () => {
+  const { b, admin, priya, ravi, add, tick } = office();
+  const id = add('Open shop', 'daily');
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/abc';
+  assert.equal(b.call('subscribe', { endpoint: 'https://evil.example/fcm.googleapis.com/' }, priya).ok, false);
+  ok(b.call('subscribe', { endpoint }, priya));
+  ok(b.call('subscribe', { endpoint: 'https://web.push.apple.com/xyz' }, ravi)); // nothing pending
+  b.context.sendReminders();
+  assert.equal(b.pushes.length, 0, 'not the reminder hour');
+  b.setNow('2026-12-01T12:40:00Z'); // 18:10 in India
+  b.context.sendReminders();
+  b.context.sendReminders();
+  assert.equal(b.pushes.length, 1);
+  assert.deepEqual(b.errors, []);
+
+  const [, h, p, sig, k] = b.pushes[0].options.headers.Authorization.match(/^vapid t=(.+)\.(.+)\.(.+), k=(.+)$/);
+  const pub = Buffer.from(k, 'base64url');
+  assert.equal(k, ok(b.call('state', {}, priya)).pushKey);
+  const key = crypto.createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: pub.subarray(1, 33).toString('base64url'), y: pub.subarray(33).toString('base64url') } });
+  assert.ok(crypto.verify('sha256', Buffer.from(`${h}.${p}`), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url')));
+  assert.equal(JSON.parse(Buffer.from(p, 'base64url')).aud, 'https://fcm.googleapis.com');
+
+  assert.equal(ok(b.call('pending', { endpoint })).daily, 1);
+  ok(tick(id, '2026-12-01'));
+  assert.equal(ok(b.call('pending', { endpoint })).daily, 0);
+
+  b.setNow('2026-12-06T12:40:00Z'); // Sunday
+  b.context.sendReminders();
+  assert.equal(b.pushes.length, 1, 'no reminder on leave days');
+  b.setPushStatus(410);
+  b.setNow('2026-12-07T12:40:00Z');
+  b.context.sendReminders();
+  assert.equal(ok(b.call('pending', { endpoint })), null, 'dead subscription removed');
+  assert.equal(b.call('state', {}, admin).ok, true);
+});
