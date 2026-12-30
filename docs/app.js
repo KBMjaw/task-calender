@@ -438,3 +438,78 @@ if (token) {
 }
 render();
 checkPush();
+
+// PASSWORD_VISIBILITY_V1
+(function () {
+  const eye = `<svg viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="1.7"
+    stroke-linecap="round" stroke-linejoin="round"
+    aria-hidden="true">
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+    <circle cx="12" cy="12" r="3"/>
+  </svg>`;
+
+  const eyeOff = `<svg viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="1.7"
+    stroke-linecap="round" stroke-linejoin="round"
+    aria-hidden="true">
+    <path d="M3 3l18 18"/>
+    <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/>
+    <path d="M9.9 5.2A11 11 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2 3"/>
+    <path d="M6.5 6.5C3.6 8.5 2 12 2 12s3.5 7 10 7a10 10 0 0 0 5.5-1.5"/>
+  </svg>`;
+
+  function enhancePasswords() {
+    document.querySelectorAll("input[type=password]").forEach(input => {
+      if (input.closest(".password-control")) return;
+
+      const wrapper = document.createElement("span");
+      wrapper.className = "password-control";
+
+      input.parentNode.insertBefore(wrapper, input);
+      wrapper.appendChild(input);
+
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "password-toggle";
+      toggle.setAttribute("aria-label", "Show password");
+      toggle.setAttribute("aria-pressed", "false");
+      toggle.title = "Show password";
+      toggle.innerHTML = eye;
+
+      toggle.addEventListener("click", () => {
+        const visible = input.type === "password";
+        input.type = visible ? "text" : "password";
+
+        const label = visible ? "Hide password" : "Show password";
+
+        toggle.setAttribute("aria-label", label);
+        toggle.setAttribute("aria-pressed", String(visible));
+        toggle.title = label;
+        toggle.innerHTML = visible ? eyeOff : eye;
+      });
+
+      wrapper.appendChild(toggle);
+
+      if (input.form) {
+        input.form.addEventListener("reset", () => {
+          input.type = "password";
+          toggle.innerHTML = eye;
+          toggle.title = "Show password";
+          toggle.setAttribute("aria-label", "Show password");
+          toggle.setAttribute("aria-pressed", "false");
+        });
+      }
+    });
+  }
+
+  const observer = new MutationObserver(enhancePasswords);
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true
+  });
+
+  enhancePasswords();
+})();
+// END_PASSWORD_VISIBILITY_V1

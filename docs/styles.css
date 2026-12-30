@@ -121,3 +121,61 @@ dialog h2 { font-size: 27px; }
   .sheet .wheel-box { grid-row: 1 / 3; }
   .mast p { padding-right: 28px; }
 }
+
+/* PASSWORD_VISIBILITY_V1 */
+
+.password-control {
+  display: block;
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.password-control > input {
+  width: 100%;
+  box-sizing: border-box;
+  padding-right: 48px !important;
+}
+
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  opacity: .65;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity .15s ease, background .15s ease;
+}
+
+.password-toggle svg {
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+}
+
+.password-toggle:hover {
+  opacity: 1;
+  background: rgba(128,128,128,.08);
+}
+
+.password-toggle:active {
+  opacity: 1;
+}
+
+.password-toggle:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+/* END_PASSWORD_VISIBILITY_V1 */
