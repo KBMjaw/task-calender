@@ -179,3 +179,911 @@ dialog h2 { font-size: 27px; }
 }
 
 /* END_PASSWORD_VISIBILITY_V1 */
+
+
+/* MOBILE_TASKLY_V1 */
+
+/* New elements are hidden on desktop. */
+.mobile-today-header,
+.mobile-progress-card {
+  display: none;
+}
+
+@media screen and (max-width: 767px) {
+
+  #app {
+    --mobile-accent: #245cc9;
+    --mobile-muted: #65748b;
+    --mobile-card: #ffffff;
+    --mobile-border: #e6ebf2;
+    background: #f4f6fa;
+    color: #17233c;
+    min-height: 100dvh;
+  }
+
+  #app main {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 16px 16px 110px;
+  }
+
+  #app .mast {
+    background: transparent;
+    box-shadow: none;
+    border-bottom: 1px solid var(--mobile-border);
+  }
+
+  #app .mast-in {
+    padding: 14px 18px;
+  }
+
+  #app .mast h1 {
+    font-family: system-ui, sans-serif;
+    font-size: 21px;
+    font-weight: 750;
+  }
+
+  #app .mobile-today-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 4px 0 18px;
+    gap: 12px;
+  }
+
+  .mobile-today-header h1 {
+    font-family: system-ui, sans-serif;
+    font-size: 30px;
+    font-weight: 750;
+    margin: 0;
+    letter-spacing: -1px;
+  }
+
+  .mobile-today-header p {
+    margin: 5px 0 0;
+    color: var(--mobile-muted);
+    font-size: 13px;
+  }
+
+  .mobile-header-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .mobile-header-actions button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--mobile-border);
+    border-radius: 14px;
+    background: var(--mobile-card);
+    color: inherit;
+    padding: 10px;
+    cursor: pointer;
+  }
+
+  .mobile-header-actions svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  #app .mobile-progress-card {
+    display: block;
+    background: linear-gradient(135deg, #e8efff, #cbdcff);
+    color: #17386f;
+    border: 1px solid #d3e0fb;
+    border-radius: 22px;
+    padding: 20px;
+    margin-bottom: 26px;
+    box-shadow: 0 5px 18px rgba(36,92,201,.08);
+  }
+
+  .mobile-progress-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .mobile-progress-heading h2 {
+    font-size: 17px;
+    font-family: system-ui, sans-serif;
+    margin: 0;
+  }
+
+  .mobile-progress-heading > span {
+    font-size: 11px;
+    font-weight: 650;
+    background: #b9cef6;
+    padding: 6px 10px;
+    border-radius: 30px;
+  }
+
+  .mobile-progress-body {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    margin-top: 20px;
+  }
+
+  .mobile-progress-ring {
+    width: 90px;
+    height: 90px;
+    flex: 0 0 90px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: conic-gradient(
+      #245cc9 var(--progress),
+      #adc4ed 0
+    );
+  }
+
+  .mobile-progress-ring strong {
+    display: grid;
+    place-items: center;
+    width: 73px;
+    height: 73px;
+    border-radius: 50%;
+    background: #e0eaff;
+    font-size: 23px;
+    font-weight: 750;
+  }
+
+  .mobile-progress-details {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .mobile-progress-details strong {
+    font-size: 15px;
+  }
+
+  .mobile-progress-details span {
+    font-size: 13px;
+    opacity: .8;
+  }
+
+  .mobile-progress-details small {
+    font-size: 11px;
+    color: #08795d;
+    font-weight: 600;
+  }
+
+  #app section {
+    margin-bottom: 24px;
+  }
+
+  #app .title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  #app .title h2 {
+    font-family: system-ui, sans-serif;
+    font-size: 19px;
+    font-weight: 720;
+    letter-spacing: -.35px;
+  }
+
+  #app .title > span {
+    font-size: 11px;
+    color: var(--mobile-muted);
+  }
+
+  #app .rows {
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    border-radius: 18px;
+    border: 1px solid var(--mobile-border);
+    background: var(--mobile-card);
+    box-shadow: 0 3px 12px rgba(20,35,60,.035);
+  }
+
+  #app .rows > li {
+    list-style: none;
+    border: 0;
+    margin: 0;
+  }
+
+  #app .rows > li + li {
+    border-top: 1px solid var(--mobile-border);
+  }
+
+  #app .tick {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 72px;
+    gap: 12px;
+    padding: 14px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    box-sizing: border-box;
+  }
+
+  #app .tick .box {
+    display: grid;
+    place-items: center;
+    width: 29px;
+    height: 29px;
+    flex: 0 0 29px;
+    border-radius: 50%;
+    border: 1.7px solid #aeb9c8;
+    background: transparent;
+    font-size: 16px;
+  }
+
+  #app .tick .name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    font-weight: 550;
+  }
+
+  #app .tick .name small {
+    display: block;
+    margin-top: 5px;
+    color: var(--mobile-muted);
+    font-size: 11px;
+  }
+
+  #app .tick .state {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 5px 9px;
+    border-radius: 30px;
+    background: #e8efff;
+    color: #315eae;
+    max-width: 92px;
+    text-align: center;
+  }
+
+  #app .tick.s-done .box {
+    background: #13a47c;
+    border-color: #13a47c;
+    color: #fff;
+  }
+
+  #app .tick.s-done .name {
+    text-decoration: line-through;
+    opacity: .7;
+  }
+
+  #app .tick.s-done .state {
+    background: #e0f5ed;
+    color: #08795d;
+  }
+
+  #app .tick.s-late .state,
+  #app .tick.s-missed .state {
+    background: #fce8e8;
+    color: #b42318;
+  }
+
+  #app .row {
+    padding: 14px;
+    min-height: 60px;
+  }
+
+  #app .btn {
+    border-radius: 13px;
+    min-height: 44px;
+  }
+
+  #app .btn.main {
+    background: var(--mobile-accent);
+    border-color: var(--mobile-accent);
+    color: white;
+  }
+
+  #app nav {
+    position: fixed;
+    z-index: 20;
+    top: auto;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    background: var(--mobile-card);
+    border: 1px solid var(--mobile-border);
+    border-radius: 22px;
+    padding: 8px;
+    box-shadow: 0 6px 30px rgba(20,35,60,.12);
+  }
+
+  #app nav button {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 48px;
+    border: 0;
+    border-radius: 14px;
+    background: transparent;
+    color: var(--mobile-muted);
+    font-size: 11px;
+    padding: 6px 2px;
+  }
+
+  #app nav button[aria-current="page"] {
+    background: #e8efff;
+    color: var(--mobile-accent);
+    font-weight: 700;
+  }
+
+  #app nav button::before {
+    content: "";
+    display: block;
+    width: 20px;
+    height: 20px;
+    background: currentColor;
+    mask-size: contain;
+    mask-position: center;
+    mask-repeat: no-repeat;
+  }
+
+  #app nav button[data-tab="today"]::before,
+  #app nav button[data-tab="team"]::before {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.8%22%3E%3Cpath d=%22M3 10l9-7 9 7v11h-6v-7H9v7H3z%22/%3E%3C/svg%3E");
+  }
+
+  #app nav button[data-tab="tracker"]::before,
+  #app nav button[data-tab="tasks"]::before {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.8%22%3E%3Crect x=%223%22 y=%225%22 width=%2218%22 height=%2216%22 rx=%223%22/%3E%3Cpath d=%22M7 2v6M17 2v6M3 11h18%22/%3E%3C/svg%3E");
+  }
+
+  #app nav button[data-tab="profile"]::before {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.8%22%3E%3Ccircle cx=%2212%22 cy=%227%22 r=%224%22/%3E%3Cpath d=%22M4 22v-3a8 8 0 0 1 16 0v3%22/%3E%3C/svg%3E");
+  }
+
+  #app nav button[data-tab="settings"]::before {
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22black%22 stroke-width=%221.8%22%3E%3Cpath d=%22M4 6h16M4 12h16M4 18h16%22/%3E%3Ccircle cx=%228%22 cy=%226%22 r=%222%22 fill=%22white%22/%3E%3Ccircle cx=%2216%22 cy=%2212%22 r=%222%22 fill=%22white%22/%3E%3Ccircle cx=%2210%22 cy=%2218%22 r=%222%22 fill=%22white%22/%3E%3C/svg%3E");
+  }
+
+  #app .login {
+    background: var(--mobile-card);
+    border-radius: 24px;
+    padding: 24px;
+    border: 1px solid var(--mobile-border);
+  }
+
+  #app input,
+  #app select,
+  #app textarea {
+    font-size: 16px;
+  }
+
+  #app .wheel-box {
+    max-width: 100%;
+  }
+
+  #app .grid {
+    font-size: 12px;
+  }
+
+}
+
+@media screen and (max-width: 767px)
+and (prefers-color-scheme: dark) {
+
+  #app {
+    --mobile-card: #1c2636;
+    --mobile-border: #303c4e;
+    --mobile-muted: #a0aec2;
+    --mobile-accent: #78a3ff;
+    background: #101722;
+    color: #edf2fa;
+  }
+
+  #app nav button[aria-current="page"] {
+    background: #293e60;
+  }
+
+  #app .btn.main {
+    color: #101722;
+  }
+
+}
+
+/* END_MOBILE_TASKLY_V1 */
+
+
+/* MOBILE_ADAPTIVE_THEME_V2 */
+
+@media screen and (max-width: 767px) {
+
+  :root {
+    color-scheme: light;
+
+    --m-bg: #f5f7fb;
+    --m-surface: #ffffff;
+    --m-field: #f8fafc;
+    --m-text: #182338;
+    --m-muted: #59677b;
+    --m-border: #dce3ed;
+    --m-primary: #245cc9;
+    --m-on-primary: #ffffff;
+    --m-selected: #e7efff;
+    --m-danger: #b42318;
+    --m-danger-bg: #fff0ef;
+    --m-success: #08795d;
+    --m-success-bg: #e2f5ed;
+    --m-shadow: 0 4px 20px rgba(20,35,60,.06);
+
+    --ink: var(--m-text);
+    --soft: var(--m-muted);
+    --line: var(--m-border);
+    --yellow: var(--m-primary);
+    --cream: var(--m-selected);
+    --done: #15966e;
+    --pending: #e6a23c;
+    --missed: #dc5353;
+    --off: #dce3ed;
+  }
+
+  body,
+  #app {
+    background: var(--m-bg);
+    color: var(--m-text);
+  }
+
+  #app {
+    --mobile-accent: var(--m-primary);
+    --mobile-muted: var(--m-muted);
+    --mobile-card: var(--m-surface);
+    --mobile-border: var(--m-border);
+  }
+
+  /* Typography */
+
+  h1, h2, h3,
+  #app .mast h1,
+  #app .title h2,
+  dialog h2 {
+    font-family: system-ui, sans-serif;
+    letter-spacing: -.4px;
+  }
+
+  /* Minimal header */
+
+  #app .mast {
+    background: var(--m-surface);
+    border-bottom: 1px solid var(--m-border);
+    box-shadow: none;
+  }
+
+  #app .mast-in {
+    min-height: 68px;
+    background: transparent;
+    border: 0;
+    padding: 14px 18px;
+    align-items: center;
+    gap: 12px;
+  }
+
+  #app .mast h1 {
+    background: transparent;
+    clip-path: none;
+    padding: 0;
+    color: var(--m-text);
+    font-size: 21px;
+    font-weight: 750;
+    flex: 1;
+  }
+
+  #app .mast p {
+    padding: 0;
+    font-size: 11px;
+    color: var(--m-muted);
+  }
+
+  #app .mast p b {
+    color: var(--m-text);
+    font-size: 13px;
+  }
+
+  #app .mast::after {
+    display: none;
+  }
+
+  /* Section headings */
+
+  #app .title {
+    border: 0;
+    padding: 0;
+    margin-bottom: 14px;
+    align-items: center;
+  }
+
+  #app .title h2 {
+    font-size: 19px;
+    font-weight: 700;
+    color: var(--m-text);
+  }
+
+  #app .title span {
+    color: var(--m-muted);
+    padding: 0;
+  }
+
+  /* Cards and lists */
+
+  #app .rows {
+    background: var(--m-surface);
+    border: 1px solid var(--m-border);
+    border-radius: 18px;
+    box-shadow: var(--m-shadow);
+  }
+
+  #app .rows li {
+    border-color: var(--m-border);
+  }
+
+  #app .row {
+    color: var(--m-text);
+    min-height: 70px;
+    padding: 14px 16px;
+  }
+
+  #app .row small,
+  #app .tick small,
+  #app .hint,
+  #app .empty,
+  #app .key {
+    color: var(--m-muted);
+    opacity: 1;
+  }
+
+  #app .row small {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+
+  #app .num b {
+    color: var(--m-primary);
+    font-size: 20px;
+    font-weight: 750;
+  }
+
+  #app .red {
+    color: var(--m-danger) !important;
+  }
+
+  /* Buttons */
+
+  #app .btn,
+  dialog .btn {
+    background: var(--m-surface);
+    color: var(--m-text);
+    border: 1px solid var(--m-border);
+    border-radius: 12px;
+    min-height: 44px;
+    font-weight: 600;
+    box-shadow: none;
+  }
+
+  #app .btn.main,
+  dialog .btn.main {
+    background: var(--m-primary);
+    color: var(--m-on-primary);
+    border-color: var(--m-primary);
+  }
+
+  #app .btn.small,
+  dialog .btn.small {
+    background: var(--m-selected);
+    color: var(--m-primary);
+    border: 1px solid transparent;
+    min-height: 40px;
+    font-size: 13px;
+    padding: 8px 15px;
+  }
+
+  /* Forms and password visibility */
+
+  #app .field input,
+  #app .field select,
+  dialog .field input,
+  dialog .field select,
+  dialog textarea {
+    background: var(--m-field);
+    color: var(--m-text);
+    border: 1px solid var(--m-border);
+    border-radius: 12px;
+    min-height: 50px;
+    padding: 12px 14px;
+    font-size: 16px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--m-muted);
+    opacity: .85;
+  }
+
+  input:autofill {
+    box-shadow: 0 0 0 1000px var(--m-field) inset;
+    color: var(--m-text);
+  }
+
+  #app .field,
+  dialog .field {
+    font-size: 13px;
+    color: var(--m-text);
+    font-weight: 600;
+  }
+
+  #app .password-toggle,
+  dialog .password-toggle {
+    color: var(--m-muted);
+    background: transparent;
+    opacity: 1;
+  }
+
+  #app .checks label,
+  dialog .checks label {
+    background: var(--m-surface);
+    color: var(--m-text);
+    border: 1px solid var(--m-border);
+    border-radius: 10px;
+  }
+
+  #app .checks label:has(:checked),
+  dialog .checks label:has(:checked) {
+    background: var(--m-selected);
+    border-color: var(--m-primary);
+    color: var(--m-primary);
+  }
+
+  .checks input {
+    accent-color: var(--m-primary);
+  }
+
+  #app .error,
+  dialog .error {
+    color: var(--m-danger);
+    font-size: 13px;
+  }
+
+  #app .error:empty,
+  dialog .error:empty {
+    display: none;
+  }
+
+  /* Login */
+
+  #app .login {
+    margin: 7vh auto 0;
+    background: var(--m-surface);
+    border: 1px solid var(--m-border);
+    border-radius: 24px;
+    padding: 26px 22px;
+    box-shadow: var(--m-shadow);
+  }
+
+  #app .login .title h2 {
+    font-size: 25px;
+  }
+
+  #app .login .btn.main {
+    width: 100%;
+    margin-top: 12px;
+    min-height: 50px;
+  }
+
+  #app .login .hint {
+    margin-top: 18px;
+    text-align: center;
+    font-size: 12px;
+  }
+
+  /* Task progress */
+
+  #app .mobile-progress-card {
+    background: var(--m-selected);
+    color: var(--m-text);
+    border: 1px solid var(--m-border);
+    box-shadow: none;
+  }
+
+  #app .mobile-progress-heading > span {
+    background: var(--m-surface);
+    color: var(--m-primary);
+  }
+
+  #app .mobile-progress-ring {
+    background: conic-gradient(
+      var(--m-primary) var(--progress),
+      var(--m-border) 0
+    );
+  }
+
+  #app .mobile-progress-ring strong {
+    background: var(--m-selected);
+    color: var(--m-primary);
+  }
+
+  #app .mobile-progress-details small {
+    color: var(--m-success);
+  }
+
+  #app .tick .state {
+    background: var(--m-selected);
+    color: var(--m-primary);
+  }
+
+  #app .tick.s-done .state {
+    background: var(--m-success-bg);
+    color: var(--m-success);
+  }
+
+  #app .tick.s-done .name {
+    color: var(--m-muted);
+    opacity: 1;
+  }
+
+  #app .tick.s-late .state,
+  #app .tick.s-missed .state {
+    background: var(--m-danger-bg);
+    color: var(--m-danger);
+  }
+
+  #app .tick.s-late .box,
+  #app .tick.s-missed .box {
+    color: var(--m-danger);
+    border-color: var(--m-danger);
+  }
+
+  #app .note {
+    background: var(--m-danger-bg);
+    color: var(--m-danger);
+    border: 0;
+    border-radius: 12px;
+    padding: 14px;
+  }
+
+  /* Calendar tracker */
+
+  #app .wheel text {
+    fill: var(--m-text);
+  }
+
+  #app .wheel .cell {
+    fill: var(--m-surface);
+    stroke: var(--m-border);
+  }
+
+  #app .wheel .line {
+    stroke: var(--m-border);
+  }
+
+  #app .wheel .band {
+    fill: var(--m-selected);
+    stroke: var(--m-border);
+  }
+
+  #app .wheel .day.sel .band,
+  #app .wheel .day.sel:hover .band {
+    fill: var(--m-primary);
+  }
+
+  #app .wheel .day.sel .label {
+    fill: var(--m-on-primary);
+  }
+
+  #app .wheel .c-done { fill: var(--done); }
+  #app .wheel .c-pending { fill: var(--pending); }
+  #app .wheel .c-missed,
+  #app .wheel .c-late { fill: var(--missed); }
+  #app .wheel .c-off { fill: var(--off); }
+
+  #app .wheel rect[fill="#ffd51c"] {
+    fill: var(--m-primary);
+  }
+
+  #app .grid td,
+  #app .grid th {
+    border-color: var(--m-border);
+  }
+
+  /* Floating navigation */
+
+  #app nav {
+    background: var(--m-surface);
+    border-color: var(--m-border);
+    box-shadow: var(--m-shadow);
+  }
+
+  #app nav button {
+    color: var(--m-muted);
+  }
+
+  #app nav button[aria-current="page"] {
+    background: var(--m-selected);
+    color: var(--m-primary);
+  }
+
+  #app main {
+    padding-bottom: calc(125px + env(safe-area-inset-bottom));
+  }
+
+  /* Dialogs */
+
+  dialog {
+    background: var(--m-surface);
+    color: var(--m-text);
+    border: 1px solid var(--m-border);
+    border-radius: 24px;
+    padding: 24px;
+    box-shadow: 0 15px 60px rgba(0,0,0,.2);
+    max-height: 85dvh;
+    overflow-y: auto;
+  }
+
+  dialog::backdrop {
+    background: rgba(0,0,0,.5);
+    backdrop-filter: blur(4px);
+  }
+
+  #toast {
+    background: var(--m-text);
+    color: var(--m-bg);
+    border-radius: 14px;
+    bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--m-primary);
+    outline-offset: 3px;
+  }
+
+}
+
+/* Automatically follow device dark mode */
+
+@media screen and (max-width: 767px)
+and (prefers-color-scheme: dark) {
+
+  :root {
+    color-scheme: dark;
+
+    --m-bg: #101722;
+    --m-surface: #1c2636;
+    --m-field: #141e2d;
+    --m-text: #edf2fa;
+    --m-muted: #a7b4c7;
+    --m-border: #344258;
+    --m-primary: #91b5ff;
+    --m-on-primary: #101d35;
+    --m-selected: #293e60;
+    --m-danger: #fca5a5;
+    --m-danger-bg: #40282f;
+    --m-success: #6ee7b7;
+    --m-success-bg: #173d35;
+    --m-shadow: 0 4px 20px rgba(0,0,0,.12);
+
+    --off: #354154;
+  }
+
+}
+
+/* END_MOBILE_ADAPTIVE_THEME_V2 */
