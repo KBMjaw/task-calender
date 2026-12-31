@@ -252,6 +252,7 @@ function doGet() { return json_({ ok: true, app: 'Task Tracker' }); }
 function doPost(e) {
   COPIES = {};
   CHANGED = {};
+  TELL_ADMINS = false;
   try {
     var req = JSON.parse(e.postData.contents), user = null;
     var name = String(req.action);
@@ -272,6 +273,7 @@ function doPost(e) {
       publish_();
       lock.releaseLock();
     }
+    if (TELL_ADMINS) tellAdmins_(); // after the lock, so nobody waits for it
     var answer = { ok: true, data: data };
     // Saves the app a second request for the refreshed data.
     if (req.withState && (user || req.me)) {
@@ -401,11 +403,13 @@ var ACTIONS = {
     var name = doneSheet_(task.type, period);
     var same = function (d) { return d.taskId === task.id && d.period === period; };
     if (!req.done) return remove_(name, same);
-    if (rows_(name).some(same)) return;
+    var rows = rows_(name);
+    if (rows.some(same)) return;
     append_(name, {
       taskId: task.id, period: period, userId: task.userId,
       doneAt: Utilities.formatDate(now_(), TIME_ZONE, 'yyyy-MM-dd HH:mm'), by: me.username
     });
+    if (!admin && task.type === 'daily' && period === today_()) milestone_(me, task, rows, period);
   } },
 
   changeName: { access: 'user', writes: true, run: function (req, me) {
@@ -514,11 +518,19 @@ var ACTIONS = {
   } },
 
   // Called by the service worker when a push arrives. It has no login, but the
-  // endpoint is a secret only that device holds, and only counts are returned.
+  // endpoint is a secret only that device holds. Employees get counts; admins get
+  // the names and progress of today's milestones.
   pending: { access: 'public', run: function (req) {
     var sub = rows_('Push').filter(function (p) { return p.endpoint === req.endpoint; })[0];
     if (!sub) return null;
     var today = today_();
+    var user = rows_('Users').filter(function (u) { return u.id === sub.userId && u.active === 'yes'; })[0];
+    if (!user) return null;
+    if (user.role === 'admin') {
+      var people = milestones_(today).people;
+      return { progress: Object.keys(people).map(function (id) { return people[id]; })
+        .sort(function (a, b) { return b.at - a.at; }).slice(0, 5) };
+    }
     var tasks = rows_('Tasks').filter(function (t) { return t.userId === sub.userId; });
     return Logic.reminders(tasks, doneMap_(currentSheets_(today)), today, settings_());
   } }
@@ -531,7 +543,67 @@ function stopTask_(task) {
   update_('Tasks', task);
 }
 
-/* ---------- Reminders ---------- */
+/* ---------- Notifications ---------- */
+
+// Share of today's daily tasks an employee must reach for the admins to hear of it.
+var MILESTONES = [25, 50, 100], TELL_ADMINS = false;
+
+function milestones_(today) {
+  var saved = JSON.parse(PropertiesService.getScriptProperties().getProperty('MILESTONES') || 'null');
+  return saved && saved.date === today ? saved : { date: today, people: {} };
+}
+// `rows` are the marks from before this tick. Each step counts once a day, so
+// removing a tick and adding it again sends nothing.
+function milestone_(me, task, rows, today) {
+  var mine = {}, total = 0, count = 0;
+  rows_('Tasks').forEach(function (t) {
+    if (t.userId === me.id && t.type === 'daily' && Logic.applies(t, today)) { mine[t.id] = true; total++; }
+  });
+  rows.forEach(function (d) { if (d.period === today && mine[d.taskId]) count++; });
+  count++;
+  var level = MILESTONES.filter(function (m) { return count / total * 100 >= m; }).pop() || 0;
+  var saved = milestones_(today), before = saved.people[me.id];
+  if (level <= (before ? before.level : 0)) return;
+  saved.people[me.id] = { name: me.name, level: level, done: count, total: total, at: now_().getTime() };
+  PropertiesService.getScriptProperties().setProperty('MILESTONES', JSON.stringify(saved));
+  TELL_ADMINS = true;
+}
+function tellAdmins_() {
+  try {
+    var admins = {};
+    rows_('Users').forEach(function (u) { if (u.role === 'admin' && u.active === 'yes') admins[u.id] = true; });
+    var gone = push_(rows_('Push').filter(function (p) { return admins[p.userId]; }));
+    if (!Object.keys(gone).length) return;
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(5000)) return;
+    try {
+      remove_('Push', function (p) { return gone[p.endpoint]; });
+    } finally {
+      publish_();
+      lock.releaseLock();
+    }
+  } catch (err) { console.error('Progress notification failed: ' + err); }
+}
+
+// Wakes these devices; the app then asks `pending` what to show. Returns the
+// addresses that no longer exist.
+function push_(subs) {
+  var props = PropertiesService.getScriptProperties(), tokens = {}, gone = {};
+  subs.forEach(function (sub) {
+    try {
+      var origin = sub.endpoint.match(/^https:\/\/[^\/]+/)[0];
+      tokens[origin] = tokens[origin] || Vapid.header(origin, PUSH_CONTACT, now_().getTime(),
+        props.getProperty('VAPID_PRIVATE'), props.getProperty('VAPID_PUBLIC'));
+      var code = UrlFetchApp.fetch(sub.endpoint, {
+        method: 'post', payload: '', muteHttpExceptions: true,
+        headers: { Authorization: tokens[origin], TTL: '14400' }
+      }).getResponseCode();
+      if (code === 404 || code === 410) gone[sub.endpoint] = true;
+      else if (code >= 300) console.error('Push failed: HTTP ' + code + ' from ' + origin);
+    } catch (err) { console.error('Push failed: ' + err); }
+  });
+  return gone;
+}
 
 // Only real browser push services, so the script cannot be made to call other sites.
 var PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|([a-z0-9-]+\.)+(push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com))\//;
@@ -546,23 +618,11 @@ function sendReminders() {
 
   var tasks = rows_('Tasks'), done = doneMap_(currentSheets_(today)), gone = {};
   if (!Logic.isOff(today, settings)) {
-    var tokens = {};
-    rows_('Push').forEach(function (sub) {
+    gone = push_(rows_('Push').filter(function (sub) {
       var mine = tasks.filter(function (t) { return t.userId === sub.userId; });
       var r = Logic.reminders(mine, done, today, settings);
-      if (!(r.daily + r.weekly + r.monthly + r.late)) return;
-      try {
-        var origin = sub.endpoint.match(/^https:\/\/[^\/]+/)[0];
-        tokens[origin] = tokens[origin] || Vapid.header(origin, PUSH_CONTACT, now_().getTime(),
-          props.getProperty('VAPID_PRIVATE'), props.getProperty('VAPID_PUBLIC'));
-        var code = UrlFetchApp.fetch(sub.endpoint, {
-          method: 'post', payload: '', muteHttpExceptions: true,
-          headers: { Authorization: tokens[origin], TTL: '14400' }
-        }).getResponseCode();
-        if (code === 404 || code === 410) gone[sub.endpoint] = true;
-        else if (code >= 300) console.error('Push failed: HTTP ' + code + ' from ' + origin);
-      } catch (err) { console.error('Push failed: ' + err); }
-    });
+      return r.daily + r.weekly + r.monthly + r.late;
+    }));
   }
 
   var lock = LockService.getScriptLock();

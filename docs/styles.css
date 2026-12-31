@@ -335,6 +335,16 @@ dialog { width: 100%; max-width: none; max-height: 90dvh; margin: auto 0 0; padd
 dialog::backdrop { background: rgb(9 15 26 / .5); }
 dialog h2 { font-size: 21px; }
 dialog .btns .red { border-color: transparent; margin-left: auto; }
+.cropper { position: relative; width: min(100%, 300px, 36dvh); aspect-ratio: 1; margin: 16px auto 12px; overflow: hidden; border-radius: 16px; background: #0b1220; cursor: grab; touch-action: none; user-select: none; }
+.cropper:active { cursor: grabbing; }
+.cropper canvas { position: absolute; max-width: none; }
+.cropper::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 300px rgb(9 15 26 / .6), inset 0 0 0 2px #fff; pointer-events: none; }
+.cropper + .hint { margin: 0; text-align: center; }
+.zoom { display: flex; align-items: center; gap: 8px; max-width: 340px; margin: 8px auto 0; }
+.zoom input { flex: 1; min-width: 0; height: 44px; accent-color: var(--primary); }
+.other-photo { position: relative; display: inline-flex; align-items: center; padding-inline: 14px; overflow: hidden; }
+.other-photo input { position: absolute; inset: 0; width: 100%; opacity: 0; font-size: 0; cursor: pointer; }
+.other-photo:focus-within { outline: 2px solid var(--link); outline-offset: 2px; }
 #toast { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 5; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 11px 16px; border-radius: 10px; background: var(--text); color: var(--bg); font-weight: 500; }
 #toast:empty { display: none; }
 

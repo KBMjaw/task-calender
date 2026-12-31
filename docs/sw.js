@@ -39,21 +39,28 @@ self.addEventListener('fetch', e => {
   if (e.request.mode === 'navigate') e.waitUntil(update().catch(() => {}));
 });
 
-async function reminderText() {
+async function message() {
   try {
     const sub = await self.registration.pushManager.getSubscription();
     const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'pending', endpoint: sub.endpoint }) });
     const { data } = await res.json();
+    if (data.progress) {
+      const [now, ...others] = data.progress;
+      const line = p => `${p.done} of ${p.total} daily tasks done`;
+      if (now) return { title: `${now.name}: ${now.level}% done today`, tag: 'progress',
+        body: [line(now), ...others.map(p => `${p.name}: ${p.level}%`)].join('\n') };
+      return { title: 'Team progress', body: 'Open the app to see today\'s progress.', tag: 'progress' };
+    }
     const parts = ['daily', 'weekly', 'monthly'].filter(t => data[t]).map(t => `${data[t]} ${t}`);
     const lines = [];
     if (parts.length) lines.push(`Pending today: ${parts.join(', ')}`);
     if (data.late) lines.push(`Overdue, last day to mark: ${data.late}`);
-    if (lines.length) return lines.join('\n');
+    if (lines.length) return { title: 'Task reminder', body: lines.join('\n'), tag: 'reminder' };
   } catch (e) { /* offline or slow: use the general text */ }
-  return 'Open the app to check your tasks for today.';
+  return { title: 'Task Tracker', body: 'Open the app to see today\'s tasks.', tag: 'reminder' };
 }
-self.addEventListener('push', e => e.waitUntil(reminderText().then(body =>
-  self.registration.showNotification('Task reminder', { body, icon: 'icons/192.png', tag: 'reminder' }))));
+self.addEventListener('push', e => e.waitUntil(message().then(({ title, body, tag }) =>
+  self.registration.showNotification(title, { body, tag, renotify: true, icon: 'icons/192.png' }))));
 
 self.addEventListener('notificationclick', e => {
   e.notification.close();

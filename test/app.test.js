@@ -221,6 +221,35 @@ test('sheet formulas cannot be typed in; setup can be repeated', () => {
   ok(b.call('state', {}, admin));
 });
 
+test('admins hear when an employee reaches 25, 50 and 100 percent', () => {
+  const { b, admin, priya, ravi, add, tick } = office();
+  const ids = ['A', 'B', 'C', 'D', 'E'].map(t => add(t, 'daily')), week = add('W', 'weekly');
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/admin', day = '2026-12-01';
+  ok(b.call('subscribe', { endpoint }, admin));
+  ok(b.call('subscribe', { endpoint: 'https://fcm.googleapis.com/fcm/send/ravi' }, ravi));
+  assert.deepEqual(ok(b.call('pending', { endpoint })), { progress: [] });
+  const sent = ids.map(id => { ok(tick(id, day)); return b.pushes.length; });
+  assert.deepEqual(sent, [0, 1, 2, 2, 3]); // 20, 40, 60, 80, 100 %
+  assert.ok(b.pushes.every(p => p.url === endpoint), 'admins only');
+  const { progress } = ok(b.call('pending', { endpoint }));
+  assert.deepEqual(progress.map(p => [p.name, p.level, p.done, p.total]), [['priya', 100, 5, 5]]);
+  ok(tick(ids[0], day, priya, false));
+  ok(tick(ids[0], day));
+  ok(tick(week, '2026-11-30'));
+  assert.equal(b.pushes.length, 3, 'once a day each, daily tasks only');
+
+  b.setNow('2026-12-02T05:00:00Z');
+  assert.deepEqual(ok(b.call('pending', { endpoint })).progress, []);
+  ids.forEach(id => ok(tick(id, '2026-12-02', admin)));
+  assert.equal(b.pushes.length, 3, 'silent when the admin ticks');
+  b.setNow('2026-12-03T05:00:00Z');
+  b.setPushStatus(410);
+  ids.forEach(id => ok(tick(id, '2026-12-03')));
+  assert.equal(b.pushes.length, 4);
+  assert.equal(ok(b.call('pending', { endpoint })), null, 'dead subscription removed');
+  assert.deepEqual(b.errors, []);
+});
+
 test('push reminder: right people, once, validly signed', () => {
   const { b, admin, priya, ravi, add, tick } = office();
   const id = add('Open shop', 'daily');

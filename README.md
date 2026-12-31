@@ -36,13 +36,14 @@ Create their logins in **Settings**, add tasks in **Tasks**, then send them the 
 | Week | Monday to Sunday, counted in the month that holds its Thursday |
 | Leave | Weekly off days (shown by name, such as Sunday) and holidays (shown as Leave) are not counted |
 | Reminder | Once a day, at the hour set in Settings, on working days. Daily tasks every day; weekly and monthly tasks from the last working day of the week or month |
+| Progress | Admins who turn on notifications in **Profile > Preferences** get a message when an employee reaches 25%, 50% and 100% of today's daily tasks |
 | Score | Done ÷ (done + overdue + missed). Work still open today does not lower it |
 
 The time zone is India. Change `TIME_ZONE` at the top of the script if needed.
 
 ## Good to know
 
-- **Profile photos** are cropped to a small square and saved as text in the `Users` sheet.
+- **Profile photos** are moved and zoomed into place, then saved as a small picture, as text in the `Users` sheet.
 - **Lost admin password:** run `resetAdminPassword` in Apps Script and read the log.
 - **Updating the backend:** paste the new `Code.gs`, then **Deploy > Manage deployments > Edit > New version**. The URL stays the same.
 - Apps Script is slower than a normal server and has daily limits, so this suits a small team.

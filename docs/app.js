@@ -109,6 +109,7 @@ const ICONS = {
   back: icon('<path d="m14.5 5-7 7 7 7"/>'),
   search: icon('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'),
   filter: icon('<path d="M4 5h16l-6.2 7.4V19l-3.6-2v-4.6z"/>'),
+  minus: icon('<path d="M5 12h14"/>'),
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
   edit: icon('<path d="m4 20 .9-4.1L16.2 4.6a1.9 1.9 0 0 1 2.7 0l.5.5a1.9 1.9 0 0 1 0 2.7L8.1 19.1zM14 6.8l3.2 3.2"/>'),
   grid: icon('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>'),
@@ -401,10 +402,10 @@ function settingsPage() {
 
 function profilePage() {
   const push = {
-    on: '<p class="hint">Reminders are on for this phone.</p><button class="btn" data-act="push-off">Turn off reminders</button>',
-    off: '<p class="hint">Get a message when tasks are still pending.</p><button class="btn main" data-act="push-on">Turn on reminders</button>',
+    on: `<p class="hint">Notifications are on for this device.</p><button class="btn" data-act="push-off">Turn off notifications</button>`,
+    off: `<p class="hint">${isAdmin() ? 'Know when an employee finishes 25%, 50% and 100% of the daily tasks.' : 'Get a message when tasks are still pending.'}</p><button class="btn main" data-act="push-on">Turn on notifications</button>`,
     blocked: '<p class="hint">Notifications are blocked. Allow them for this site in your browser settings, then reopen the app.</p>',
-    none: '<p class="hint">Reminders need the installed app. On iPhone: open in Safari, tap Share, then Add to Home Screen, and open it from there.</p>',
+    none: '<p class="hint">Notifications need the installed app. On iPhone: open in Safari, tap Share, then Add to Home Screen, and open it from there.</p>',
   }[ui.push];
   const theme = Theme.get();
   const item = (label, value, act = '') => `<li><span><b>${label}</b>${value}</span>${act ? `<button class="btn quiet" data-act="${act}">Change<span class="sr"> ${label.toLowerCase()}</span></button>` : ''}</li>`;
@@ -415,15 +416,16 @@ function profilePage() {
   const appearance = `<section class="panel">${panelHead(ICONS.palette, 'Appearance', 'Choose a theme')}
     <div class="checks choice" role="radiogroup" aria-label="Theme">${radios('theme', [['light', 'Light', 'sun'], ['dark', 'Dark', 'moon'], ['system', 'Auto', 'screen']], theme)}</div>
     <p class="hint">Auto follows your phone or computer.</p></section>`;
-  const preferences = isAdmin() ? `<section class="panel">${panelHead(ICONS.tasks, 'Tasks page', 'How the Tasks page opens on this device')}
+  const notify = `<section class="panel">${isAdmin() ? panelHead(ICONS.bell, 'Team progress', 'A message as employees finish their daily tasks') : panelHead(ICONS.bell, 'Reminders', 'A message when tasks are still pending')}${push}</section>`;
+  const preferences = isAdmin() ? `${notify}<section class="panel">${panelHead(ICONS.tasks, 'Tasks page', 'How the Tasks page opens on this device')}
       <fieldset><legend>View</legend><div class="checks choice two">${radios('view', [['grid', 'Cards', 'grid'], ['list', 'List', 'list']], prefs.view)}</div></fieldset>
       <label class="field">Sort people by<select name="sort">${sortOptions()}</select></label></section>`
-    : `<section class="panel">${panelHead(ICONS.bell, 'Reminders', 'A message when tasks are still pending')}${push}</section>`;
+    : notify;
   const tabs = { account: ['Account', ICONS.profile, account + appearance], appearance: ['Appearance', ICONS.palette, appearance], preferences: ['Preferences', ICONS.sliders, preferences] };
   return `${pageHead('Profile', 'Manage your account, appearance and preferences')}
     <section class="banner"><svg class="waves" viewBox="0 0 800 160" preserveAspectRatio="none" aria-hidden="true">
         <path d="M0 160C90 130 150 85 215 92S300 125 370 95 480 25 540 34 620 95 680 85 760 66 800 72V160Z"/><path d="M110 160C200 130 270 105 330 116S430 150 500 142 610 105 680 120 770 145 800 150V160Z"/></svg>
-      <div class="photo">${face()}<label title="Change photo">${ICONS.camera}<input type="file" id="photo-input" accept="image/*" aria-label="Change photo"></label></div>
+      <div class="photo">${face()}<label title="Change photo">${ICONS.camera}<input type="file" id="photo-input" class="photo-input" accept="image/*" aria-label="Change photo"></label></div>
       <div class="who"><h2>${esc(data.me.name)}</h2><p>${esc(data.me.username)}</p><span class="role">${isAdmin() ? ICONS.shield : ICONS.profile}${isAdmin() ? 'Administrator' : 'Employee'}</span></div>
       <button class="btn" data-act="edit-name">${ICONS.edit}Edit profile</button></section>
     <div class="tabs" role="group" aria-label="Profile sections">${Object.entries(tabs).map(([k, [n, pic]]) =>
@@ -433,18 +435,93 @@ function profilePage() {
 }
 const face = () => data.me.photo ? `<img src="${esc(data.me.photo)}" alt="">` : ICONS.profile;
 
-// Crops to a small square, so it fits in one cell of the sheet.
-async function savePhoto(file) {
+/* ---------- Photo: move and zoom inside a circle ---------- */
+
+const MAX_ZOOM = 4, PHOTO_SIZE = 256;
+let crop = null; // { canvas, zoom, x, y }: x and y move the picture, as a share of the frame
+
+async function openPhoto(file) {
   let picture;
   try { picture = await createImageBitmap(file); } catch { throw new Error('This photo could not be opened. Try a JPG or PNG.'); }
-  const side = Math.min(picture.width, picture.height), canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 192;
+  // A smaller copy keeps moving and zooming smooth on phones.
+  const shrink = Math.min(1, 1400 / Math.min(picture.width, picture.height), 4000 / Math.max(picture.width, picture.height)), canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(picture.width * shrink)); canvas.height = Math.max(1, Math.round(picture.height * shrink));
   const pen = canvas.getContext('2d');
   pen.fillStyle = '#fff';
-  pen.fillRect(0, 0, 192, 192);
-  pen.drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, 192, 192);
-  await change('changePhoto', { photo: canvas.toDataURL('image/jpeg', .8) });
-  toast('Photo saved');
+  pen.fillRect(0, 0, canvas.width, canvas.height);
+  pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  picture.close();
+  crop = { canvas, zoom: 1, x: 0, y: 0 };
+  if ($('#dialog').open) $('#dialog').close();
+  openForm('Adjust photo', 'changePhoto', `<div class="cropper" id="cropper" tabindex="0" role="group" aria-label="Photo position. Arrow keys move it, plus and minus zoom."></div>
+    <p class="hint">Drag to move. Pinch or use the slider to zoom.</p>
+    <div class="zoom"><button type="button" class="icon-btn" data-act="zoom" data-by="-0.25" aria-label="Zoom out">${ICONS.minus}</button>
+      <input type="range" id="zoom" min="1" max="${MAX_ZOOM}" step="0.01" value="1" aria-label="Zoom">
+      <button type="button" class="icon-btn" data-act="zoom" data-by="0.25" aria-label="Zoom in">${ICONS.plus}</button></div>`, 'Save photo',
+    '<label class="btn other-photo">Other photo<input type="file" class="photo-input" accept="image/*" aria-label="Choose another photo"></label>');
+  $('#cropper').append(canvas);
+  watchFingers($('#cropper'));
+  placePhoto();
+}
+// Size of the picture when the frame is 1 wide.
+function cropSize() {
+  const { canvas: { width, height }, zoom } = crop, scale = zoom / Math.min(width, height);
+  return [width * scale, height * scale];
+}
+function placePhoto() {
+  const [w, h] = cropSize(), keep = (v, size) => Math.max(-(size - 1) / 2, Math.min((size - 1) / 2, v));
+  crop.x = keep(crop.x, w); crop.y = keep(crop.y, h); // the frame is always filled
+  const style = crop.canvas.style;
+  style.width = `${w * 100}%`; style.height = `${h * 100}%`;
+  style.left = `${(0.5 + crop.x - w / 2) * 100}%`; style.top = `${(0.5 + crop.y - h / 2) * 100}%`;
+  $('#zoom').value = crop.zoom;
+}
+// Zooms while the spot at (px, py), measured from the centre, stays in place.
+function zoomTo(zoom, px = 0, py = 0) {
+  zoom = Math.max(1, Math.min(MAX_ZOOM, zoom));
+  const by = zoom / crop.zoom;
+  crop.x = px - (px - crop.x) * by; crop.y = py - (py - crop.y) * by; crop.zoom = zoom;
+  placePhoto();
+}
+function watchFingers(frame) {
+  const fingers = new Map();
+  const spot = e => { const r = frame.getBoundingClientRect(); return [(e.clientX - r.left) / r.width - 0.5, (e.clientY - r.top) / r.height - 0.5]; };
+  const middle = () => { const all = [...fingers.values()]; return [0, 1].map(i => all.reduce((sum, p) => sum + p[i], 0) / all.length); };
+  const spread = () => { const [a, b] = [...fingers.values()]; return b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0; };
+  frame.addEventListener('pointerdown', e => {
+    if (e.button || fingers.size === 2) return;
+    frame.setPointerCapture(e.pointerId); fingers.set(e.pointerId, spot(e));
+  });
+  frame.addEventListener('pointermove', e => {
+    if (!fingers.has(e.pointerId)) return;
+    const [x, y] = middle(), wide = spread();
+    fingers.set(e.pointerId, spot(e));
+    const [nx, ny] = middle();
+    crop.x += nx - x; crop.y += ny - y;
+    zoomTo(wide ? crop.zoom * spread() / wide : crop.zoom, nx, ny);
+  });
+  for (const end of ['pointerup', 'pointercancel']) frame.addEventListener(end, e => fingers.delete(e.pointerId));
+  frame.addEventListener('wheel', e => { e.preventDefault(); zoomTo(crop.zoom * Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) / 400), ...spot(e)); }, { passive: false });
+  frame.addEventListener('keydown', e => {
+    const step = { ArrowLeft: [-.03, 0], ArrowRight: [.03, 0], ArrowUp: [0, -.03], ArrowDown: [0, .03] }[e.key];
+    if (step) { crop.x += step[0]; crop.y += step[1]; placePhoto(); }
+    else if (e.key === '+' || e.key === '=') zoomTo(crop.zoom + .1);
+    else if (e.key === '-') zoomTo(crop.zoom - .1);
+    else return;
+    e.preventDefault();
+  });
+}
+// The part inside the frame, small enough for one cell of the sheet.
+function croppedPhoto() {
+  const canvas = document.createElement('canvas'), [w, h] = cropSize().map(v => v * PHOTO_SIZE);
+  canvas.width = canvas.height = PHOTO_SIZE;
+  const pen = canvas.getContext('2d');
+  pen.imageSmoothingQuality = 'high';
+  pen.drawImage(crop.canvas, (0.5 + crop.x) * PHOTO_SIZE - w / 2, (0.5 + crop.y) * PHOTO_SIZE - h / 2, w, h);
+  for (let quality = .85; ; quality -= .1) {
+    const photo = canvas.toDataURL('image/jpeg', quality);
+    if (photo.length <= 40000 || quality < .2) return photo;
+  }
 }
 
 const BRAND = '<p class="brand"><img src="icons/192.png" alt="" width="32" height="32">Task Tracker</p>';
@@ -584,6 +661,7 @@ const ACTS = {
     openForm('Edit profile', 'changeName', input('Name', 'name', `maxlength="60" required autocomplete="name" value="${esc(data.me.name)}"`), 'Save',
       data.me.photo ? '<button type="button" class="btn red" data-act="remove-photo">Remove photo</button>' : '');
   },
+  zoom(d) { zoomTo(crop.zoom + Number(d.by)); },
   async 'remove-photo'() { await change('changePhoto', { photo: '' }); $('#dialog').close(); toast('Photo removed'); },
   'edit-password'() {
     openForm('Change password', 'changePassword', `<input type="text" name="username" value="${esc(data.me.username)}" autocomplete="username" hidden>` +
@@ -604,10 +682,10 @@ const ACTS = {
     if (old) await old.unsubscribe();
     let sub;
     try { sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); }
-    catch { throw new Error('This browser could not turn on reminders.'); }
+    catch { throw new Error('This browser could not turn on notifications.'); }
     try { await api('subscribe', { endpoint: sub.endpoint }); }
     catch (e) { await sub.unsubscribe(); throw e; }
-    await checkPush(); toast('Reminders are on');
+    await checkPush(); toast('Notifications are on');
   },
   async 'push-off'() {
     const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
@@ -624,7 +702,7 @@ const ACTS = {
   },
 };
 
-const SAVED = { addTask: 'Task added', renameTask: 'Task saved', createUser: 'Login created', resetPassword: 'Password changed', changePassword: 'Password changed', changeName: 'Name changed', saveSettings: 'Settings saved', addHoliday: 'Holiday added' };
+const SAVED = { addTask: 'Task added', renameTask: 'Task saved', createUser: 'Login created', resetPassword: 'Password changed', changePassword: 'Password changed', changeName: 'Name changed', changePhoto: 'Photo saved', saveSettings: 'Settings saved', addHoliday: 'Holiday added' };
 async function submit(form) {
   const action = form.dataset.form, f = new FormData(form), args = Object.fromEntries(f);
   for (const many of ['userIds', 'weeklyOff']) if (form.querySelector(`[name=${many}]`)) args[many] = f.getAll(many);
@@ -634,6 +712,7 @@ async function submit(form) {
     if (res.state) accept(res.state, ++loadId); else { render(); await load(''); }
     return checkPush();
   }
+  if (action === 'changePhoto') args.photo = croppedPhoto();
   if (action === 'changePassword') { token = (await api(action, args)).token; store.set('token', token); }
   else await change(action, args);
   $('#dialog').close();
@@ -643,7 +722,7 @@ async function submit(form) {
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
-  const quick = ['tick', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter', 'section', 'alerts', 'flip-theme'].includes(el.dataset.act);
+  const quick = ['tick', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter', 'section', 'alerts', 'flip-theme', 'zoom'].includes(el.dataset.act);
   if (!quick) el.disabled = true;
   try { await ACTS[el.dataset.act]({ ...el.dataset }); }
   catch (err) { toast(err.message); }
@@ -660,15 +739,16 @@ document.addEventListener('change', e => {
   if (name === 'theme') Theme.set(value);
   if (name === 'sort') { prefs.sort = value; store.set('prefs', prefs); render(); }
   if (name === 'view') { prefs.view = value; store.set('prefs', prefs); }
-  if (e.target.id === 'photo-input' && e.target.files[0]) {
-    const badge = e.target.closest('label');
+  if (e.target.matches('.photo-input') && e.target.files[0]) {
+    const badge = e.target.closest('label'), error = e.target.closest('form')?.querySelector('.error');
     badge.classList.add('saving');
-    savePhoto(e.target.files[0]).catch(err => toast(err.message)).finally(() => badge.classList.remove('saving'));
+    openPhoto(e.target.files[0]).catch(err => { if (error) error.textContent = err.message; else toast(err.message); }).finally(() => badge.classList.remove('saving'));
     e.target.value = '';
   }
   if (name === 'show') { ui.show = value; render(); }
 });
 document.addEventListener('input', e => {
+  if (e.target.id === 'zoom') zoomTo(Number(e.target.value));
   if (e.target.id !== 'task-search') return;
   ui.search = e.target.value;
   $('#task-results').innerHTML = isAdmin() ? taskResults() : myResults();
