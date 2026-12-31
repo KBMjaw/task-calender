@@ -123,7 +123,7 @@ function tickRow(t, period, note = '') {
     aria-pressed="${s === 'done'}" ${canTick(t, period) ? '' : 'disabled'}>
     <span class="box" aria-hidden="true">${MARKS[s] || ''}</span>
     <span class="name">${esc(t.title)}${note ? `<small>${note}</small>` : ''}</span>
-    <span class="state">${STATES[s]}</span></button></li>`;
+    <span class="state">${stateName(s, t.type, period)}</span></button></li>`;
 }
 
 /* ---------- Employee: today ---------- */
@@ -165,8 +165,8 @@ function todayPage() {
       done: list.filter(([t, p]) => statusOf(t, p) === 'done').length }];
   }));
   const month = Logic.score(tasksOf(data.me.id), done, today.slice(0, 7), today, data.settings);
-  const badge = ({ list, off, done: n }) => !list.length ? 'No tasks' : off && !n ? 'Leave' : n === list.length ? 'Completed' : '';
-  const card = (type, pic) => { const b = badge(by[type]); return `<div class="stat ${type}"><i>${pic}</i>${b ? `<em>${b}</em>` : ''}
+  const badge = ({ list, off, done: n }, type) => !list.length ? 'No tasks' : off && !n ? (type === 'daily' ? offName(today) : 'Leave') : n === list.length ? 'Completed' : '';
+  const card = (type, pic) => { const b = badge(by[type], type); return `<div class="stat ${type}"><i>${pic}</i>${b ? `<em>${b}</em>` : ''}
     <b>${by[type].list.length ? `${by[type].done} / ${by[type].list.length}` : 0}</b><span>${NAMES[type]} tasks</span></div>`; };
   const progress = by.daily.list.length && !(by.daily.off && !by.daily.done) ? Math.round(by.daily.done / by.daily.list.length * 100) : null;
   const holiday = data.settings.holidays[today];
@@ -174,7 +174,7 @@ function todayPage() {
     const { list, off, done: n } = by[type];
     const none = (head, text) => `<div class="nothing">${ICONS.tracker}<b>${head}</b><p>${text}</p></div>`;
     return `<section class="panel"><header class="panel-head"><i>${pic}</i><div><h2>${name}</h2></div>${list.length && !off ? `<span class="count">${n} of ${list.length} done</span>` : ''}</header>
-      ${off ? none(type === 'daily' ? 'Leave today' : 'On leave', holiday && type === 'daily' ? esc(holiday) : 'Nothing to do.')
+      ${off ? none(type !== 'daily' ? 'On leave' : holiday ? 'Leave today' : offName(today), holiday && type === 'daily' ? esc(holiday) : 'Nothing to do.')
         : list.length ? `<ul class="todo">${list.map(([t, p]) => myRow(t, p, type === 'daily' ? 'Daily' : dueText(t, p))).join('')}</ul>`
         : none(`No ${type} tasks given`, 'You are all caught up.')}</section>`;
   };
@@ -209,6 +209,16 @@ function minePage() {
 
 /* ---------- Tracker ---------- */
 
+// Weekly off days go by their own name ("Sunday"); only added holidays are leave.
+const dayName = date => show(date, { weekday: 'long' });
+const offName = date => date in data.settings.holidays ? 'Leave' : dayName(date);
+const stateName = (s, type, period) => s === 'off' && type === 'daily' ? offName(period) : STATES[s] || 'Not given';
+function offKey(days) {
+  const off = [...new Set(days.filter(d => Logic.isOff(d, data.settings)).map(offName))];
+  const names = off.filter(n => n !== 'Leave').sort();
+  return [names.join(', '), off.includes('Leave') ? 'Leave' : ''].filter(Boolean).join(' / ');
+}
+
 const C = 500, OUTER = 498, BAND = 50, INNER = 152;
 function point(r, a) { return `${(C + r * Math.sin(a)).toFixed(2)} ${(C - r * Math.cos(a)).toFixed(2)}`; }
 function sector(r1, r2, a1, a2) {
@@ -236,7 +246,7 @@ function wheel(tasks, days, score) {
     }
     const [x, y] = point(r, mid).split(' ');
     return `<g class="day${d === ui.day ? ' sel' : ''}" data-act="day" data-day="${d}" role="button" tabindex="0"
-      aria-pressed="${d === ui.day}" aria-label="${longDate(d)}${d === data.today ? ', today' : ''}: ${due ? `${count} of ${due} done` : 'nothing due'}">
+      aria-pressed="${d === ui.day}" aria-label="${longDate(d)}${d === data.today ? ', today' : ''}: ${due ? `${count} of ${due} done` : Logic.isOff(d, data.settings) ? offName(d) : 'nothing due'}">
       <path class="band" d="${sector(edge, OUTER, a1, a2)}"/>${cells}
       <text class="label${d === data.today ? ' today' : ''}" x="${x}" y="${y}">${i + 1}</text></g>`;
   }).join('');
@@ -254,7 +264,7 @@ function periodGrid(type, tasks) {
   return `<table class="grid">${head}<tbody>${tasks.map(t => `<tr><th scope="row">${esc(t.title)}</th>${periods.map((p, i) => {
     const s = statusOf(t, p);
     return `<td class="c-${s}"><button data-act="tick" data-task="${esc(t.id)}" data-period="${p}" ${canTick(t, p) ? '' : 'disabled'}
-      aria-pressed="${s === 'done'}" aria-label="${esc(t.title)}, ${type === 'weekly' ? `week ${i + 1}` : monthName(ui.month)}: ${STATES[s] || 'Not given'}">${MARKS[s] || ''}</button></td>`;
+      aria-pressed="${s === 'done'}" aria-label="${esc(t.title)}, ${type === 'weekly' ? `week ${i + 1}` : monthName(ui.month)}: ${stateName(s, type, p)}">${MARKS[s] || ''}</button></td>`;
   }).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
@@ -272,9 +282,9 @@ function tracker(userId, name = '') {
       <button class="icon-btn" data-act="month" data-step="1" aria-label="Next month">${ICONS.next}</button></div>`)}
     <dl class="stats">${stat('Overall', score.all)}${TYPES.map(t => stat(NAMES[t], score[t])).join('')}</dl>
     <div class="cols sheet"><section class="panel">${daily.length ? '' : empty('No daily tasks this month.')}${wheel(daily, days, score)}
-      <p class="key">${[['done', 'Done'], ['pending', 'Pending'], ['missed', 'Overdue or missed'], ['off', 'Leave']].map(([c, n]) =>
+      <p class="key">${[['done', 'Done'], ['pending', 'Pending'], ['missed', 'Overdue or missed'], ['off', offKey(days)]].filter(([, n]) => n).map(([c, n]) =>
         `<span><i style="background:var(--cell-${c})"></i>${n}</span>`).join('')}</p></section>
-      <div><section>${title(longDate(ui.day), holiday ? esc(holiday) : Logic.isOff(ui.day, data.settings) ? 'Leave' : 'Selected day')}
+      <div><section>${title(longDate(ui.day), holiday ? esc(holiday) : Logic.isOff(ui.day, data.settings) ? dayName(ui.day) : 'Selected day')}
         ${due.length ? `<ul class="rows">${due.map(t => tickRow(t, ui.day)).join('')}</ul>` : empty('No daily tasks on this day.')}</section>
       <section>${title('Weekly')}${periodGrid('weekly', inMonth('weekly'))}</section>
       <section>${title('Monthly')}${periodGrid('monthly', inMonth('monthly'))}</section></div></div>`;
@@ -311,9 +321,9 @@ const openTasks = () => { const ids = new Set(activeUsers().map(u => u.id)); ret
 function taskRow(t, user, sub) {
   const period = Logic.periodOf(t.type, data.today), s = statusOf(t, period);
   return `<li class="task s-${s}"><button class="check" data-act="tick" data-task="${esc(t.id)}" data-period="${period}"
-      aria-pressed="${s === 'done'}" aria-label="${esc(t.title)}, ${esc(user.name)}: ${STATES[s] || 'Not given'}" ${canTick(t, period) ? '' : 'disabled'}>
+      aria-pressed="${s === 'done'}" aria-label="${esc(t.title)}, ${esc(user.name)}: ${stateName(s, t.type, period)}" ${canTick(t, period) ? '' : 'disabled'}>
       <span class="box" aria-hidden="true">${MARKS[s] || ''}</span></button>
-    <span class="name">${esc(t.title)}<small>${sub}${s === 'done' ? ', done' : s === 'off' ? ', leave' : ''}</small></span>
+    <span class="name">${esc(t.title)}<small>${sub}${s === 'done' ? ', done' : s === 'off' ? `, ${t.type === 'daily' && !(period in data.settings.holidays) ? dayName(period) : 'leave'}` : ''}</small></span>
     <button class="btn quiet" data-act="edit-task" data-id="${esc(t.id)}" aria-label="Edit ${esc(t.title)}, ${esc(user.name)}">${ICONS.edit}Edit</button></li>`;
 }
 
@@ -373,12 +383,12 @@ function settingsPage() {
         <span>${esc(u.name)}<small>${esc(u.username)}${u.active ? '' : ', login off'}</small></span>
         <button class="icon-btn edged" data-act="edit-user" data-id="${esc(u.id)}" aria-label="Edit ${esc(u.name)}" title="Edit">${ICONS.edit}</button></li>`).join('')}</ul>` : empty('No employees yet.')}</section>
     <div><section class="panel">
-      ${panelHead(ICONS.tracker, 'Working days', 'Set weekly leave and reminder time')}
-      <form data-form="saveSettings"><fieldset><legend>Weekly leave</legend><div class="checks days">${DAYS.map((d, i) =>
+      ${panelHead(ICONS.tracker, 'Working days', 'Set weekly off days and reminder time')}
+      <form data-form="saveSettings"><fieldset><legend>Weekly off days</legend><div class="checks days">${DAYS.map((d, i) =>
         `<label><input type="checkbox" name="weeklyOff" value="${i}" ${s.weeklyOff.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div></fieldset>
         <label class="field"><span class="with-icon">${ICONS.bell}Send reminder at</span><select name="reminderHour">${Array.from({ length: 24 }, (_, h) =>
           `<option value="${h}" ${h === s.reminderHour ? 'selected' : ''}>${hour(h)}</option>`).join('')}</select></label>
-        <p class="hint with-icon">${ICONS.info}Changing weekly leave also changes how past days are counted.</p>
+        <p class="hint with-icon">${ICONS.info}Changing the off days also changes how past days are counted.</p>
         <p class="error" role="alert"></p><button class="btn main">${ICONS.check}Save changes</button></form></section>
     <section class="panel">
       ${panelHead(ICONS.tracker, 'Holidays', 'Manage company holidays', `<button class="btn soft" data-act="new-holiday">${ICONS.plus}Add holiday</button>`)}

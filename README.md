@@ -34,7 +34,7 @@ Create their logins in **Settings**, add tasks in **Tasks**, then send them the 
 | Tick | Counts at once, no approval |
 | Late | Can be ticked until the day after the day, week or month ends. Then only the admin can change it |
 | Week | Monday to Sunday, counted in the month that holds its Thursday |
-| Leave | Weekly leave and holidays are not counted |
+| Leave | Weekly off days (shown by name, such as Sunday) and holidays (shown as Leave) are not counted |
 | Reminder | Once a day, at the hour set in Settings, on working days. Daily tasks every day; weekly and monthly tasks from the last working day of the week or month |
 | Score | Done ÷ (done + overdue + missed). Work still open today does not lower it |
 
