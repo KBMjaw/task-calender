@@ -31,7 +31,7 @@ Create their logins in **Settings**, add tasks in **Tasks**, then send them the 
 
 | | Rule |
 |---|---|
-| Tick | Counts at once, no approval |
+| Tick | Counts at once, no approval. In the tracker, tap a box of today: ✓ done, ~ in progress, ✕ not completed |
 | Late | Can be ticked until the day after the day, week or month ends. Then only the admin can change it |
 | Week | Monday to Sunday, counted in the month that holds its Thursday |
 | Leave | Weekly off days (shown by name, such as Sunday) and holidays (shown as Leave) are not counted |

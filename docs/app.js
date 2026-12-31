@@ -3,8 +3,9 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const TYPES = ['daily', 'weekly', 'monthly'];
 const NAMES = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
-const STATES = { done: 'Done', pending: 'Pending', late: 'Overdue', missed: 'Missed', off: 'Leave', future: 'Not yet' };
+const STATES = { done: 'Done', pending: 'In progress', late: 'Overdue', missed: 'Missed', off: 'Leave', future: 'Not yet' };
 const MARKS = { done: '✓', late: '!', missed: '✕' };
+const TRACK = { ...MARKS, pending: '~' }; // the tracker also marks work in progress
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const store = {
@@ -118,11 +119,11 @@ const ICONS = {
 };
 const empty = text => `<p class="empty">${text}</p>`;
 
-function tickRow(t, period, note = '') {
+function tickRow(t, period, note = '', marks = MARKS) {
   const s = statusOf(t, period);
   return `<li><button class="tick s-${s}" data-act="tick" data-task="${esc(t.id)}" data-period="${period}"
     aria-pressed="${s === 'done'}" ${canTick(t, period) ? '' : 'disabled'}>
-    <span class="box" aria-hidden="true">${MARKS[s] || ''}</span>
+    <span class="box" aria-hidden="true">${marks[s] || ''}</span>
     <span class="name">${esc(t.title)}${note ? `<small>${note}</small>` : ''}</span>
     <span class="state">${stateName(s, t.type, period)}</span></button></li>`;
 }
@@ -238,18 +239,26 @@ function wheel(tasks, days, score) {
   });
   const wedges = days.map((d, i) => {
     const a1 = turn * i, a2 = a1 + turn, mid = (a1 + a2) / 2, r = OUTER - BAND / 2;
-    let cells = '', count = 0, due = 0;
+    let cells = '', buttons = '', count = 0, due = 0;
     for (let j = 0; j < rings; j++) {
       let s = tasks[j] ? statusOf(tasks[j], d) : 'none';
       if (s === 'none' && Logic.isOff(d, data.settings)) s = 'off';
       if (tasks[j] && s !== 'none' && s !== 'off') { due++; if (s === 'done') count++; }
-      cells += `<path class="cell c-${s}" d="${sector(edge - step * (j + 1), edge - step * j, a1, a2)}"/>`;
+      const t = tasks[j], middle = edge - step * (j + 0.5), font = Math.min(34, step * 0.62, middle * turn * 0.72);
+      const [mx, my] = point(middle, mid).split(' ');
+      const cell = `<path class="cell c-${s}" d="${sector(edge - step * (j + 1), edge - step * j, a1, a2)}"/>${
+        t && TRACK[s] && font > 8 ? `<text class="mark m-${s}" x="${mx}" y="${my}" font-size="${(s === 'pending' ? font * 1.5 : font).toFixed(1)}">${TRACK[s]}</text>` : ''}`;
+      // An admin can change any past day, so there the day must be chosen first.
+      if (t && canTick(t, d) && (!isAdmin() || d === data.today || d === ui.day)) {
+        buttons += `<g class="tap" data-act="cell" data-task="${esc(t.id)}" data-period="${d}" role="button" tabindex="0"
+          aria-pressed="${s === 'done'}" aria-label="${esc(t.title)}, ${longDate(d)}: ${stateName(s, 'daily', d)}">${cell}<title>${esc(t.title)}: ${stateName(s, 'daily', d)}</title></g>`;
+      } else cells += cell;
     }
     const [x, y] = point(r, mid).split(' ');
     return `<g class="day${d === ui.day ? ' sel' : ''}" data-act="day" data-day="${d}" role="button" tabindex="0"
       aria-pressed="${d === ui.day}" aria-label="${longDate(d)}${d === data.today ? ', today' : ''}: ${due ? `${count} of ${due} done` : Logic.isOff(d, data.settings) ? offName(d) : 'nothing due'}">
       <path class="band" d="${sector(edge, OUTER, a1, a2)}"/>${cells}
-      <text class="label${d === data.today ? ' today' : ''}" x="${x}" y="${y}">${i + 1}</text></g>`;
+      <text class="label${d === data.today ? ' today' : ''}" x="${x}" y="${y}">${i + 1}</text></g>${buttons}`;
   }).join('');
   return `<svg class="wheel" viewBox="0 0 1000 1000" role="group" aria-label="Daily tasks, one ring per task and one slice per day">
     ${names}${wedges}
@@ -265,7 +274,7 @@ function periodGrid(type, tasks) {
   return `<table class="grid">${head}<tbody>${tasks.map(t => `<tr><th scope="row">${esc(t.title)}</th>${periods.map((p, i) => {
     const s = statusOf(t, p);
     return `<td class="c-${s}"><button data-act="tick" data-task="${esc(t.id)}" data-period="${p}" ${canTick(t, p) ? '' : 'disabled'}
-      aria-pressed="${s === 'done'}" aria-label="${esc(t.title)}, ${type === 'weekly' ? `week ${i + 1}` : monthName(ui.month)}: ${stateName(s, type, p)}">${MARKS[s] || ''}</button></td>`;
+      aria-pressed="${s === 'done'}" aria-label="${esc(t.title)}, ${type === 'weekly' ? `week ${i + 1}` : monthName(ui.month)}: ${stateName(s, type, p)}">${TRACK[s] || ''}</button></td>`;
   }).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
@@ -283,10 +292,10 @@ function tracker(userId, name = '') {
       <button class="icon-btn" data-act="month" data-step="1" aria-label="Next month">${ICONS.next}</button></div>`)}
     <dl class="stats">${stat('Overall', score.all)}${TYPES.map(t => stat(NAMES[t], score[t])).join('')}</dl>
     <div class="cols sheet"><section class="panel">${daily.length ? '' : empty('No daily tasks this month.')}${wheel(daily, days, score)}
-      <p class="key">${[['done', 'Done'], ['pending', 'Pending'], ['missed', 'Overdue or missed'], ['off', offKey(days)]].filter(([, n]) => n).map(([c, n]) =>
-        `<span><i style="background:var(--cell-${c})"></i>${n}</span>`).join('')}</p></section>
+      <p class="key">${[['done', 'Done'], ['pending', 'In progress'], ['missed', 'Not completed'], ['off', offKey(days)]].filter(([, n]) => n).map(([c, n]) =>
+        `<span><i class="m-${c}" style="background:var(--cell-${c})">${TRACK[c] || ''}</i>${n}</span>`).join('')}</p>${daily.some(t => canTick(t, data.today)) && ui.month === data.today.slice(0, 7) ? '<p class="hint tap-hint">Tap a box of today to mark it done. Tap again to undo.</p>' : ''}</section>
       <div><section>${title(longDate(ui.day), holiday ? esc(holiday) : Logic.isOff(ui.day, data.settings) ? dayName(ui.day) : 'Selected day')}
-        ${due.length ? `<ul class="rows">${due.map(t => tickRow(t, ui.day)).join('')}</ul>` : empty('No daily tasks on this day.')}</section>
+        ${due.length ? `<ul class="rows">${due.map(t => tickRow(t, ui.day, '', TRACK)).join('')}</ul>` : empty('No daily tasks on this day.')}</section>
       <section>${title('Weekly')}${periodGrid('weekly', inMonth('weekly'))}</section>
       <section>${title('Monthly')}${periodGrid('monthly', inMonth('monthly'))}</section></div></div>`;
 }
@@ -638,6 +647,13 @@ const ACTS = {
     finally { if (!--saving && stale && token) { stale = false; load().catch(() => {}); } }
   },
 
+  // A box in the tracker wheel.
+  cell(d) {
+    ui.day = d.period;
+    const name = data.tasks.find(t => t.id === d.task).title;
+    toast(`${name}: ${done[Logic.key(d.task, d.period)] ? 'not done' : 'done'}`);
+    return ACTS.tick(d);
+  },
   type(d) { ui.type = d.type; render(); },
   'flip-theme'() { Theme.set(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); render(); },
   alerts() {
@@ -754,7 +770,7 @@ async function submit(form) {
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
-  const quick = ['tick', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter', 'section', 'alerts', 'flip-theme', 'zoom'].includes(el.dataset.act);
+  const quick = ['tick', 'cell', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter', 'section', 'alerts', 'flip-theme', 'zoom'].includes(el.dataset.act);
   if (!quick) el.disabled = true;
   try { await ACTS[el.dataset.act]({ ...el.dataset }); }
   catch (err) { toast(err.message); }

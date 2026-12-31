@@ -10,7 +10,7 @@
   --success: #15805d; --danger: #b8322a;
   /* Tracker: done is calm, missed is strong, so problems stand out. */
   --cell-done: #8fd0b3; --cell-pending: #f2bb55; --cell-missed: #d2453c; --cell-off: #d9dfe9; --cell-none: #eff2f7;
-  --on-done: #0d4a35;
+  --on-done: #0d4a35; --on-pending: #4a2f00; --on-missed: #fff;
   --radius: 12px;
 }
 :root[data-theme=dark] {
@@ -21,7 +21,7 @@
   --violet: #c9b0ff; --violet-tint: #352a56; --success-tint: #18342f; --teal: #83d9d6; --teal-tint: #173f43; --danger-tint: #44262b;
   --success: #6fd6ae; --danger: #ff9c94;
   --cell-done: #2f7d60; --cell-pending: #dba23c; --cell-missed: #f0675d; --cell-off: #364256; --cell-none: #202b3c;
-  --on-done: #e4fff4;
+  --on-done: #e4fff4; --on-pending: #2e1d00; --on-missed: #2b0705;
 }
 
 /* ---------- Base ---------- */
@@ -281,6 +281,12 @@ dialog .items .avatar:is(.a0, .good) { font-size: 13px; }
 .wheel .cell.c-pending { fill: var(--cell-pending); }
 .wheel .cell.c-missed, .wheel .cell.c-late { fill: var(--cell-missed); }
 .wheel .cell.c-off { fill: var(--cell-off); }
+.wheel .mark { text-anchor: middle; dominant-baseline: central; font-weight: 700; pointer-events: none; }
+.wheel .m-done { fill: var(--on-done); }
+.wheel .m-pending { fill: var(--on-pending); }
+.wheel .m-late, .wheel .m-missed { fill: var(--on-missed); }
+.wheel .tap { cursor: pointer; outline: none; }
+.wheel .tap:focus-visible .cell { stroke: var(--link); stroke-width: 6; }
 .wheel .band { fill: transparent; stroke: var(--surface); stroke-width: 4; }
 .wheel .label { text-anchor: middle; dominant-baseline: central; font-size: 29px; font-weight: 550; font-variant-numeric: tabular-nums; }
 .wheel .label.today { fill: var(--link); font-weight: 800; }
@@ -293,7 +299,15 @@ dialog .items .avatar:is(.a0, .good) { font-size: 13px; }
 .wheel .big { text-anchor: middle; font-size: 76px; font-weight: 700; letter-spacing: -.02em; }
 .wheel .small { text-anchor: middle; font-size: 28px; fill: var(--muted); }
 .key { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin-top: 14px; color: var(--muted); font-size: 14px; }
-.key i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
+.key span { display: flex; align-items: center; gap: 6px; }
+.key i { display: grid; place-items: center; width: 19px; height: 19px; border-radius: 5px; font-size: 12px; font-style: normal; font-weight: 700; line-height: 1; }
+.key .m-done { color: var(--on-done); }
+.key .m-pending { color: var(--on-pending); }
+.key .m-missed { color: var(--on-missed); }
+.key .m-pending, .grid .c-pending button, .sheet .s-pending .box { font-size: 20px; }
+.tap-hint { margin: 8px 0 0; text-align: center; }
+.sheet .s-pending .box { border-color: var(--cell-pending); background: var(--cell-pending); color: var(--on-pending); }
+.sheet .s-pending .state { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
 
 .grid { width: calc(100% + 4px); margin: -4px; border-collapse: separate; border-spacing: 4px; }
 .grid thead th { color: var(--muted); font-size: 13.5px; font-weight: 550; }
@@ -301,8 +315,8 @@ dialog .items .avatar:is(.a0, .good) { font-size: 13px; }
 .grid tbody td { width: 40px; height: 42px; padding: 0; border-radius: 8px; background: var(--cell-none); }
 .grid td button { display: block; width: 100%; height: 42px; padding: 0; border: 0; border-radius: 8px; background: none; font-weight: 700; }
 .grid td.c-done { background: var(--cell-done); color: var(--on-done); }
-.grid td.c-pending { background: var(--cell-pending); }
-.grid td.c-late, .grid td.c-missed { background: var(--cell-missed); color: var(--surface); }
+.grid td.c-pending { background: var(--cell-pending); color: var(--on-pending); }
+.grid td.c-late, .grid td.c-missed { background: var(--cell-missed); color: var(--on-missed); }
 .grid td.c-off { background: var(--cell-off); }
 
 /* ---------- Forms ---------- */
