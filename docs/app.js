@@ -73,7 +73,14 @@ const ICONS = {
   tracker: icon('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 2.8V7M16 2.8V7M3.5 10.5h17"/>'),
   team: icon('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18.2 14.6A6.5 6.5 0 0 1 21.5 20"/>'),
   tasks: icon('<path d="M9.5 6H21M9.5 12H21M9.5 18H21M3 6l1.4 1.4L7 4.8M3 12l1.4 1.4L7 10.8M3 18l1.4 1.4L7 16.8"/>'),
-  settings: icon('<path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/>'),
+  settings: icon(`<path d="M${Array.from({ length: 32 }, (_, i) => {
+    const a = Math.PI / 4 * Math.floor(i / 4) + [-.27, -.17, .17, .27][i % 4], r = i % 4 % 3 ? 9.6 : 7.1;
+    return `${(12 + r * Math.sin(a)).toFixed(2)} ${(12 - r * Math.cos(a)).toFixed(2)}`;
+  }).join('L')}Z"/><circle cx="12" cy="12" r="3"/>`),
+  bell: icon('<path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10M10 20a2.2 2.2 0 0 0 4 0"/>'),
+  info: icon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
+  check: icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+  trash: icon('<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.2 11v5M13.8 11v5"/>'),
   profile: icon('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>'),
   back: icon('<path d="m14.5 5-7 7 7 7"/>'),
   search: icon('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'),
@@ -284,20 +291,28 @@ function tasksPage() {
 function settingsPage() {
   const s = data.settings, users = data.users.slice().sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
   const holidays = Object.keys(s.holidays).sort().filter(d => d >= data.today.slice(0, 4));
-  const hour = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
-  return `${pageHead('Settings')}<div class="cols settings"><div><section>${title('Employees', '<button class="btn" data-act="new-user">Create login</button>')}
-      ${users.length ? `<ul class="rows">${users.map(u => `<li class="row"><span>${esc(u.name)}<small>${esc(u.username)}${u.active ? '' : ', login off'}</small></span>
-        <button class="btn quiet" data-act="edit-user" data-id="${esc(u.id)}" aria-label="Edit ${esc(u.name)}">Edit</button></li>`).join('')}</ul>` : empty('No employees yet.')}</section></div><div>
-    <section>${title('Working days')}
-      <form class="panel" data-form="saveSettings"><fieldset><legend>Weekly leave</legend><div class="checks days">${DAYS.map((d, i) =>
+  const hour = h => `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
+  const head = (icon, text, sub, button = '') => `<header class="panel-head"><i>${icon}</i><div><h2>${text}</h2><p>${sub}</p></div>${button}</header>`;
+  return `<div class="gear" aria-hidden="true">${ICONS.settings}</div>
+    <p class="crumb" aria-hidden="true">${ICONS.team}Settings</p>${pageHead('Settings', 'Manage team, schedule and holidays')}
+    <div class="settings"><section class="panel">
+      ${head(ICONS.team, `Employees (${users.length})`, 'Manage team members and their access', `<button class="btn soft" data-act="new-user">${ICONS.plus}Create login</button>`)}
+      ${users.length ? `<ul class="items">${users.map((u, i) => `<li class="${u.active ? '' : 'inactive'}"><i class="avatar a${i % 3}" aria-hidden="true">${esc([...u.name][0].toUpperCase())}</i>
+        <span>${esc(u.name)}<small>${esc(u.username)}${u.active ? '' : ', login off'}</small></span>
+        <button class="icon-btn edged" data-act="edit-user" data-id="${esc(u.id)}" aria-label="Edit ${esc(u.name)}" title="Edit">${ICONS.edit}</button></li>`).join('')}</ul>` : empty('No employees yet.')}</section>
+    <div><section class="panel">
+      ${head(ICONS.tracker, 'Working days', 'Set weekly leave and reminder time')}
+      <form data-form="saveSettings"><fieldset><legend>Weekly leave</legend><div class="checks days">${DAYS.map((d, i) =>
         `<label><input type="checkbox" name="weeklyOff" value="${i}" ${s.weeklyOff.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div></fieldset>
-        <label class="field">Send reminder at<select name="reminderHour">${Array.from({ length: 24 }, (_, h) =>
+        <label class="field"><span class="with-icon">${ICONS.bell}Send reminder at</span><select name="reminderHour">${Array.from({ length: 24 }, (_, h) =>
           `<option value="${h}" ${h === s.reminderHour ? 'selected' : ''}>${hour(h)}</option>`).join('')}</select></label>
-        <p class="hint">Changing weekly leave also changes how past days are counted.</p>
-        <p class="error" role="alert"></p><button class="btn main">Save</button></form></section>
-    <section>${title('Holidays', '<button class="btn" data-act="new-holiday">Add holiday</button>')}
-      ${holidays.length ? `<ul class="rows">${holidays.map(d => `<li class="row"><span>${esc(s.holidays[d])}<small>${show(d, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</small></span>
-        <button class="btn quiet" data-act="remove-holiday" data-date="${d}" aria-label="Remove ${esc(s.holidays[d])}">Remove</button></li>`).join('')}</ul>` : empty('No holidays added.')}</section></div></div>`;
+        <p class="hint with-icon">${ICONS.info}Changing weekly leave also changes how past days are counted.</p>
+        <p class="error" role="alert"></p><button class="btn main">${ICONS.check}Save changes</button></form></section>
+    <section class="panel">
+      ${head(ICONS.tracker, 'Holidays', 'Manage company holidays', `<button class="btn soft" data-act="new-holiday">${ICONS.plus}Add holiday</button>`)}
+      ${holidays.length ? `<ul class="items">${holidays.map(d => `<li><i class="avatar a0" aria-hidden="true">${ICONS.tracker}</i>
+        <span>${esc(s.holidays[d])}<small>${show(d, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</small></span>
+        <button class="icon-btn danger" data-act="remove-holiday" data-date="${d}" aria-label="Remove ${esc(s.holidays[d])}" title="Remove">${ICONS.trash}</button></li>`).join('')}</ul>` : empty('No holidays added.')}</section></div></div>`;
 }
 
 /* ---------- Profile and login ---------- */
@@ -347,7 +362,7 @@ function render() {
   $('#app').innerHTML = `<div class="shell"><nav aria-label="Main">${BRAND}${Object.entries(tabs).map(([k, v]) =>
       `<button data-act="tab" data-tab="${k}" ${k === ui.tab ? 'aria-current="page"' : ''}>${ICONS[k]}<span>${v}</span></button>`).join('')}
       <p class="me">${ICONS.profile}<span><b>${esc(data.me.name)}</b>${longDate(data.today)}</span></p></nav>
-    <main class="${ui.tab === 'tasks' || (ui.tab === 'team' && !ui.person) ? 'wide' : ''}">${page()}</main></div>`;
+    <main class="${ui.tab === 'tasks' || ui.tab === 'settings' || (ui.tab === 'team' && !ui.person) ? 'wide' : ''}">${page()}</main></div>`;
   if (field) {
     const again = $(field);
     again?.focus({ preventScroll: true });
