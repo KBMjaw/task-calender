@@ -2,7 +2,7 @@
 
 /* ---------- Colours: every colour in the app is named here ---------- */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --bg: #f6f8fb; --surface: #fff; --field: #fff;
   --text: #172136; --muted: #5a677b; --line: #e2e7ef; --edge: #8390a3;
   --primary: #245cc9; --on-primary: #fff; --tint: #e9f0fd;
@@ -12,15 +12,14 @@
   --on-done: #0d4a35;
   --radius: 12px;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f1621; --surface: #182130; --field: #111927;
-    --text: #e9eef7; --muted: #a2afc2; --line: #2a3547; --edge: #6d7b91;
-    --primary: #91b5ff; --on-primary: #0f1d38; --tint: #22324f;
-    --success: #6fd6ae; --danger: #ff9c94;
-    --cell-done: #2f7d60; --cell-pending: #dba23c; --cell-missed: #f0675d; --cell-off: #364256; --cell-none: #202b3c;
-    --on-done: #e4fff4;
-  }
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --bg: #0f1621; --surface: #182130; --field: #111927;
+  --text: #e9eef7; --muted: #a2afc2; --line: #2a3547; --edge: #6d7b91;
+  --primary: #91b5ff; --on-primary: #0f1d38; --tint: #22324f;
+  --success: #6fd6ae; --danger: #ff9c94;
+  --cell-done: #2f7d60; --cell-pending: #dba23c; --cell-missed: #f0675d; --cell-off: #364256; --cell-none: #202b3c;
+  --on-done: #e4fff4;
 }
 
 /* ---------- Base ---------- */
@@ -81,7 +80,7 @@ section { margin-bottom: 28px; }
 .box { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 2px solid var(--edge); border-radius: 8px; font-size: 16px; font-weight: 700; line-height: 1; }
 .state { flex: none; color: var(--muted); font-size: 14.5px; }
 /* The box already says done or pending; the words stay for screen readers. */
-.s-done .state, .s-pending .state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.sr, .s-done .state, .s-pending .state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .s-done .box { background: var(--success); border-color: var(--success); color: var(--surface); }
 .s-done .name { color: var(--muted); }
 .s-late .box, .s-missed .box { border-color: var(--danger); color: var(--danger); }
@@ -170,6 +169,9 @@ legend { padding: 0; margin-bottom: 7px; font-size: 15px; font-weight: 600; }
 .password-control > input { padding-right: 52px; }
 .password-toggle { position: absolute; right: 3px; bottom: 3px; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); }
 .password-toggle svg { width: 20px; height: 20px; pointer-events: none; }
+
+.theme { display: grid; grid-template-columns: repeat(3, 1fr); }
+.theme label { justify-content: center; }
 
 main.login { max-width: 412px; min-height: 100dvh; margin: 0 auto; padding-block: 24px; display: flex; flex-direction: column; justify-content: center; gap: 20px; }
 .login .brand { justify-content: center; }

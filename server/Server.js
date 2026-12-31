@@ -312,6 +312,11 @@ var ACTIONS = {
     });
   } },
 
+  changeName: { access: 'user', writes: true, run: function (req, me) {
+    me.name = text_(req.name, 'Name', 60);
+    update_('Users', me);
+  } },
+
   changePassword: { access: 'user', writes: true, run: function (req, me) {
     if (passwordHash_(String(req.current || ''), me.salt) !== me.hash) fail_('Current password is wrong');
     setPassword_(me, password_(req.password));

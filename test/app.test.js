@@ -124,6 +124,15 @@ test('changing a password keeps this device logged in only', () => {
   assert.equal(b.call('state', {}, priya).code, 'auth');
 });
 
+test('anyone can change their own name and nothing else', () => {
+  const { b, admin, priya, users } = office();
+  ok(b.call('changeName', { name: ' Priya  S ', userId: users[1].id, role: 'admin' }, priya));
+  assert.deepEqual(ok(b.call('state', {}, admin)).users.map(u => u.name), ['Priya S', 'ravi']);
+  assert.equal(ok(b.call('state', {}, priya)).me.role, 'employee');
+  assert.equal(b.call('changeName', { name: ' ' }, priya).ok, false);
+  ok(b.call('login', { username: 'priya', password: 'secret1' }));
+});
+
 test('sheet formulas cannot be typed in; setup can be repeated', () => {
   const { b, admin, add } = office();
   add('=IMPORTXML("x")', 'daily');

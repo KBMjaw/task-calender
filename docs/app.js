@@ -29,7 +29,7 @@ async function api(action, args = {}) {
 }
 function signedOut() {
   token = null; data = null;
-  localStorage.clear();
+  ['token', 'state'].forEach(k => localStorage.removeItem(k)); // the theme stays
   Object.assign(ui, { tab: '', month: '', day: '', person: '' });
   $('#dialog').close();
   render();
@@ -146,7 +146,8 @@ function wheel(tasks, days, score) {
     const a1 = turn * i, a2 = a1 + turn, mid = (a1 + a2) / 2, r = OUTER - BAND / 2;
     let cells = '', count = 0, due = 0;
     for (let j = 0; j < rings; j++) {
-      const s = tasks[j] ? statusOf(tasks[j], d) : Logic.isOff(d, data.settings) ? 'off' : 'none';
+      let s = tasks[j] ? statusOf(tasks[j], d) : 'none';
+      if (s === 'none' && Logic.isOff(d, data.settings)) s = 'off';
       if (tasks[j] && s !== 'none' && s !== 'off') { due++; if (s === 'done') count++; }
       cells += `<path class="cell c-${s}" d="${sector(edge - step * (j + 1), edge - step * j, a1, a2)}"/>`;
     }
@@ -258,13 +259,17 @@ function profilePage() {
     blocked: '<p class="hint">Notifications are blocked. Allow them for this site in your browser settings, then reopen the app.</p>',
     none: '<p class="hint">Reminders need the installed app. On iPhone: open in Safari, tap Share, then Add to Home Screen, and open it from there.</p>',
   }[ui.push];
-  return `${pageHead(esc(data.me.name), `Username: ${esc(data.me.username)}`, '<button class="btn" data-act="logout">Log out</button>')}<div class="slim">
+  const theme = Theme.get();
+  return `${pageHead('Profile')}<div class="slim">
+    <section>${title('Account')}<ul class="rows">
+      <li class="row"><span>${esc(data.me.name)}<small>Name</small></span><button class="btn quiet" data-act="edit-name">Change<span class="sr"> name</span></button></li>
+      <li class="row"><span>${esc(data.me.username)}<small>Username</small></span></li>
+      <li class="row"><span>Password<small>At least 6 characters</small></span><button class="btn quiet" data-act="edit-password">Change<span class="sr"> password</span></button></li></ul></section>
+    <section>${title('Appearance')}<div class="checks theme" role="radiogroup" aria-label="Appearance">${[['light', 'Light'], ['dark', 'Dark'], ['system', 'Auto']].map(([v, n]) =>
+      `<label><input type="radio" name="theme" value="${v}" ${v === theme ? 'checked' : ''}>${n}</label>`).join('')}</div>
+      <p class="hint">Auto follows your phone or computer.</p></section>
     ${isAdmin() ? '' : `<section>${title('Reminders')}<div class="panel">${push}</div></section>`}
-    <section>${title('Password')}<form class="panel" data-form="changePassword">
-      <input type="text" name="username" value="${esc(data.me.username)}" autocomplete="username" hidden>
-      <label class="field">Current password<input type="password" name="current" autocomplete="current-password" required></label>
-      <label class="field">New password<input type="password" name="password" autocomplete="new-password" minlength="6" required></label>
-      <p class="error" role="alert"></p><button class="btn">Change password</button></form></section></div>`;
+    <button class="btn" data-act="logout">Log out</button></div>`;
 }
 
 const BRAND = '<p class="brand"><img src="icons/192.png" alt="" width="32" height="32">Task Tracker</p>';
@@ -367,6 +372,15 @@ const ACTS = {
     await api('setActive', { userId: d.id, active: !!d.on });
     $('#dialog').close(); toast(d.on ? 'Login is on' : 'Login is off'); await load();
   },
+  'edit-name'() {
+    openForm('Change name', 'changeName', input('Name', 'name', `maxlength="60" required autocomplete="name" value="${esc(data.me.name)}"`), 'Save');
+  },
+  'edit-password'() {
+    openForm('Change password', 'changePassword', `<input type="text" name="username" value="${esc(data.me.username)}" autocomplete="username" hidden>` +
+      input('Current password', 'current', 'type="password" autocomplete="current-password" required') +
+      input('New password', 'password', 'type="password" autocomplete="new-password" minlength="6" required') +
+      '<p class="hint">Your other devices will be logged out.</p>', 'Change password');
+  },
   'new-holiday'() {
     openForm('Add holiday', 'addHoliday', input('Date', 'date', 'type="date" required') + input('Name', 'name', 'maxlength="40" required placeholder="Pongal"'), 'Add holiday');
   },
@@ -400,13 +414,15 @@ const ACTS = {
   },
 };
 
-const SAVED = { addTask: 'Task added', renameTask: 'Task saved', createUser: 'Login created', resetPassword: 'Password changed', saveSettings: 'Settings saved', addHoliday: 'Holiday added' };
+const SAVED = { addTask: 'Task added', renameTask: 'Task saved', createUser: 'Login created', resetPassword: 'Password changed', changePassword: 'Password changed', changeName: 'Name changed', saveSettings: 'Settings saved', addHoliday: 'Holiday added' };
 async function submit(form) {
   const action = form.dataset.form, f = new FormData(form), args = Object.fromEntries(f);
   for (const many of ['userIds', 'weeklyOff']) if (form.querySelector(`[name=${many}]`)) args[many] = f.getAll(many);
-  const result = await api(action, args);
+  const result = await api(action, args).catch(err => {
+    throw err.message === 'Unknown action' ? new Error('The Apps Script code is old. Ask your admin to update it.') : err;
+  });
   if (action === 'login') { token = result.token; store.set('token', token); render(); await load(''); return checkPush(); }
-  if (action === 'changePassword') { token = result.token; store.set('token', token); form.reset(); return toast('Password changed'); }
+  if (action === 'changePassword') { token = result.token; store.set('token', token); }
   $('#dialog').close();
   toast(SAVED[action]);
   await load();
@@ -427,6 +443,7 @@ document.addEventListener('keydown', e => {
     e.target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   }
 });
+document.addEventListener('change', e => { if (e.target.name === 'theme') Theme.set(e.target.value); });
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const form = e.target, button = form.querySelector('.btn:not([type=button])'), error = form.querySelector('.error');
