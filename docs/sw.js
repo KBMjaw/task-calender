@@ -59,8 +59,11 @@ async function message() {
   } catch (e) { /* offline or slow: use the general text */ }
   return { title: 'Task Tracker', body: 'Open the app to see today\'s tasks.', tag: 'reminder' };
 }
-self.addEventListener('push', e => e.waitUntil(message().then(({ title, body, tag }) =>
-  self.registration.showNotification(title, { body, tag, renotify: true, icon: 'icons/192.png' }))));
+self.addEventListener('push', e => e.waitUntil(message().then(async ({ title, body, tag }) => {
+  await self.registration.showNotification(title, { body, tag, renotify: true, icon: 'icons/192.png' });
+  // An open app refreshes, so the admin sees the new numbers too.
+  if (tag === 'progress') (await self.clients.matchAll({ type: 'window' })).forEach(c => c.postMessage('progress'));
+})));
 
 self.addEventListener('notificationclick', e => {
   e.notification.close();

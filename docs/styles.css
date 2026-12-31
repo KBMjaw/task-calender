@@ -171,7 +171,12 @@ section { margin-bottom: 28px; }
 .avatar.a1 { background: var(--violet-tint); color: var(--violet); }
 .avatar.a2 { background: var(--teal-tint); color: var(--teal); }
 .avatar.bad { background: var(--danger-tint); color: var(--danger); }
+.avatar.good { background: var(--success-tint); color: var(--success); }
 dialog .items { margin-top: 16px; }
+dialog .items .avatar:is(.a0, .good) { font-size: 13px; }
+.push-box { margin-top: 18px; padding: 16px; border-radius: var(--radius); background: var(--tint); }
+.push-box h3 { margin: 0 0 4px; font-size: 16px; }
+.push-box .hint { margin: 0 0 12px; }
 .inactive .avatar { background: var(--cell-none); color: var(--muted); }
 .icon-btn.edged { border: 1px solid var(--line); color: var(--link); }
 .icon-btn.danger { background: var(--danger-tint); color: var(--danger); }

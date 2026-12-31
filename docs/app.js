@@ -295,13 +295,39 @@ function tracker(userId, name = '') {
 
 const activeUsers = () => data.users.filter(u => u.active).sort((a, b) => a.name.localeCompare(b.name));
 
+// Today's daily tasks of each employee, most complete first.
+function todayProgress() {
+  return activeUsers().map(u => {
+    const list = tasksOf(u.id).filter(t => t.type === 'daily').map(t => statusOf(t, data.today)).filter(s => s === 'done' || s === 'pending');
+    const count = list.filter(s => s === 'done').length;
+    return { u, count, total: list.length, share: list.length ? Math.floor(count / list.length * 100) : 0 };
+  }).filter(p => p.total).sort((a, b) => b.share - a.share);
+}
+// Steps reached today (25, 50, 100). The bell shows a dot when one is new.
+const stepsToday = () => todayProgress().map(p => [p.u.id, [100, 50, 25].find(s => p.share >= s) || 0]).filter(([, s]) => s);
+function newSteps() {
+  const seen = store.get('seenSteps') || {};
+  return stepsToday().some(([id, s]) => s > (seen.day === data.today && seen[id] || 0));
+}
+function progressDialog() {
+  const list = todayProgress();
+  store.set('seenSteps', { day: data.today, ...Object.fromEntries(stepsToday()) });
+  render();
+  $('#dialog').innerHTML = `<h2>Today's progress</h2>
+    ${list.length ? `<ul class="items">${list.map(p => `<li><i class="avatar ${p.share === 100 ? 'good' : 'a0'}">${p.share}%</i><span>${esc(p.u.name)}<small>${p.count} of ${p.total} daily tasks done</small></span></li>`).join('')}</ul>` : empty('No daily tasks today.')}
+    <section class="push-box"><h3>Phone notifications</h3>${pushControl()}</section>
+    <div class="btns"><button class="btn" data-act="close">Close</button></div>`;
+  $('#dialog').showModal();
+}
+
 function teamPage() {
   if (ui.person) {
     const u = data.users.find(x => x.id === ui.person);
     return `<button class="back" data-act="back">${ICONS.back}Team</button>${tracker(u.id, u.name)}`;
   }
   const month = data.today.slice(0, 7), users = activeUsers();
-  return `${pageHead('Team', monthName(month))}
+  const fresh = newSteps();
+  return `${pageHead('Team', monthName(month), `<button class="round" data-act="alerts" aria-label="Today's progress${fresh ? ', new' : ''}">${ICONS.bell}${fresh ? '<i></i>' : ''}</button>`)}
     ${users.length ? `<div class="people">${users.map(u => {
       const tasks = tasksOf(u.id), s = Logic.score(tasks, done, month, data.today, data.settings);
       const today = tasks.filter(t => t.type === 'daily').map(t => statusOf(t, data.today)).filter(x => x === 'done' || x === 'pending');
@@ -400,13 +426,18 @@ function settingsPage() {
 
 /* ---------- Profile and login ---------- */
 
-function profilePage() {
-  const push = {
+// Says whether notifications are on for this device, with the button to change it.
+function pushControl() {
+  return {
     on: `<p class="hint">Notifications are on for this device.</p><button class="btn" data-act="push-off">Turn off notifications</button>`,
     off: `<p class="hint">${isAdmin() ? 'Know when an employee finishes 25%, 50% and 100% of the daily tasks.' : 'Get a message when tasks are still pending.'}</p><button class="btn main" data-act="push-on">Turn on notifications</button>`,
     blocked: '<p class="hint">Notifications are blocked. Allow them for this site in your browser settings, then reopen the app.</p>',
     none: '<p class="hint">Notifications need the installed app. On iPhone: open in Safari, tap Share, then Add to Home Screen, and open it from there.</p>',
   }[ui.push];
+}
+
+function profilePage() {
+  const push = pushControl();
   const theme = Theme.get();
   const item = (label, value, act = '') => `<li><span><b>${label}</b>${value}</span>${act ? `<button class="btn quiet" data-act="${act}">Change<span class="sr"> ${label.toLowerCase()}</span></button>` : ''}</li>`;
   const radios = (name, list, now) => list.map(([v, n, pic]) =>
@@ -610,6 +641,7 @@ const ACTS = {
   type(d) { ui.type = d.type; render(); },
   'flip-theme'() { Theme.set(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); render(); },
   alerts() {
+    if (isAdmin()) return progressDialog();
     const late = lateOpen(), open = myTasks().filter(([t, p]) => statusOf(t, p) === 'pending');
     const lines = TYPES.map(type => [open.filter(([t]) => t.type === type).length, type]).filter(([n]) => n);
     $('#dialog').innerHTML = `<h2>Notifications</h2>
@@ -675,7 +707,7 @@ const ACTS = {
   async 'remove-holiday'(d) { await change('removeHoliday', { date: d.date }); },
 
   async 'push-on'() {
-    if (await Notification.requestPermission() !== 'granted') { await checkPush(); return; }
+    if (await Notification.requestPermission() !== 'granted') { $('#dialog').close(); await checkPush(); toast('Notifications are not allowed in this browser.'); return; }
     const reg = await navigator.serviceWorker.ready;
     const key = Uint8Array.from(atob(data.pushKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
     const old = await reg.pushManager.getSubscription();
@@ -685,12 +717,12 @@ const ACTS = {
     catch { throw new Error('This browser could not turn on notifications.'); }
     try { await api('subscribe', { endpoint: sub.endpoint }); }
     catch (e) { await sub.unsubscribe(); throw e; }
-    await checkPush(); toast('Notifications are on');
+    $('#dialog').close(); await checkPush(); toast('Notifications are on');
   },
   async 'push-off'() {
     const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
     if (sub) { await api('unsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe(); }
-    await checkPush();
+    $('#dialog').close(); await checkPush(); toast('Notifications are off');
   },
   async logout() {
     let sub = null;
@@ -781,6 +813,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
   // A new version was saved in the background: switch now if nothing is in progress.
   navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data === 'progress' && token && !saving && !$('#dialog').open && !document.activeElement?.matches('input, select')) return load().catch(() => {});
     if (e.data !== 'updated') return;
     if (saving || $('#dialog').open || document.activeElement?.matches('input, select, textarea')) toast('New version ready. Reopen the app to use it.');
     else location.reload();

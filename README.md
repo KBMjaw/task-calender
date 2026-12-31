@@ -36,7 +36,7 @@ Create their logins in **Settings**, add tasks in **Tasks**, then send them the 
 | Week | Monday to Sunday, counted in the month that holds its Thursday |
 | Leave | Weekly off days (shown by name, such as Sunday) and holidays (shown as Leave) are not counted |
 | Reminder | Once a day, at the hour set in Settings, on working days. Daily tasks every day; weekly and monthly tasks from the last working day of the week or month |
-| Progress | Admins who turn on notifications in **Profile > Preferences** get a message when an employee reaches 25%, 50% and 100% of today's daily tasks |
+| Progress | Admins see it under the bell on the Team page. With notifications turned on there, they also get a message when an employee reaches 25%, 50% and 100% of today's daily tasks |
 | Score | Done ÷ (done + overdue + missed). Work still open today does not lower it |
 
 The time zone is India. Change `TIME_ZONE` at the top of the script if needed.
