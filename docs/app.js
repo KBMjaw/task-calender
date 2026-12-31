@@ -86,6 +86,8 @@ const ICONS = {
   camera: icon('<path d="M4 8h3.500L9 5.500h6L16.500 8H20v11H4z"/><circle cx="12" cy="13" r="3.200"/>'),
   shield: icon('<path d="M12 3l7.500 2.800V11c0 4.800-3 8.300-7.500 10-4.500-1.700-7.500-5.200-7.500-10V5.800zM9 11.800l2.200 2.200 4-4"/>'),
   logout: icon('<path d="M10 4H5v16h5M9.500 12H20M16 8l4 4-4 4"/>'),
+  home: icon('<path d="M3.5 11 12 4l8.500 7M5.500 9.500V20h4.500v-5.500h4V20h4.500V9.500"/>'),
+  layers: icon('<path d="m12 3.500 9 4.700-9 4.700-9-4.700zM3 12.200l9 4.700 9-4.700M3 16.200l9 4.700 9-4.700"/>'),
   bell: icon('<path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10M10 20a2.2 2.2 0 0 0 4 0"/>'),
   info: icon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
   check: icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
@@ -113,38 +115,83 @@ function tickRow(t, period, note = '') {
 
 /* ---------- Employee: today ---------- */
 
-function todayPage() {
-  const tasks = tasksOf(data.me.id), today = data.today, yesterday = Logic.addDays(today, -1);
-  const late = [];
-  tasks.forEach(t => {
-    const prev = Logic.periodOf(t.type, yesterday);
-    if (prev === Logic.periodOf(t.type, today)) return;
-    const wasLate = Logic.status(t, prev, false, today, data.settings) === 'late';
-    if (wasLate && (!done[Logic.key(t.id, prev)] || ui.ticked?.has(Logic.key(t.id, prev)))) late.push([t, prev]);
+const greeting = () => { const h = new Date().getHours(); return h >= 5 && h < 12 ? 'Good morning' : h >= 12 && h < 17 ? 'Good afternoon' : 'Good evening'; };
+const clock = time => `${time.slice(0, 2) % 12 || 12}:${time.slice(3)} ${time < '12' ? 'AM' : 'PM'}`;
+
+// "Completed at 11:52 AM", or the date when it was ticked on another day.
+function completed(t, period) {
+  const at = data.times?.[Logic.key(t.id, period)] || '';
+  if (!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(at)) return 'Completed';
+  return at.startsWith(data.today) ? `Completed at <b>${clock(at.slice(11))}</b>` : `Completed on <b>${longDate(at.slice(0, 10))}</b>`;
+}
+function dueText(t, period) {
+  return `Finish by ${longDate(Logic.lastWorkingDay(t.type, period, data.settings) || Logic.periodEnd(t.type, period))}`;
+}
+// One task the employee can tick, with a short line under its name.
+function myRow(t, period, sub) {
+  const s = statusOf(t, period);
+  return tickRow(t, period, s === 'done' ? `${NAMES[t.type]} · ${completed(t, period)}` : sub);
+}
+const myTasks = () => tasksOf(data.me.id).map(t => [t, Logic.periodOf(t.type, data.today)]).filter(([t, p]) => Logic.applies(t, p));
+function lateTasks() {
+  const yesterday = Logic.addDays(data.today, -1);
+  return tasksOf(data.me.id).map(t => [t, Logic.periodOf(t.type, yesterday)]).filter(([t, p]) => {
+    if (p === Logic.periodOf(t.type, data.today)) return false;
+    const key = Logic.key(t.id, p);
+    return Logic.status(t, p, false, data.today, data.settings) === 'late' && (!done[key] || ui.ticked?.has(key));
   });
-  const open = late.filter(([t, p]) => statusOf(t, p) === 'late').length;
-  const daily = tasks.filter(t => t.type === 'daily').map(t => statusOf(t, today)).filter(x => x === 'done' || x === 'pending');
-  const count = daily.filter(x => x === 'done').length, left = daily.length - count;
-  const month = Logic.score(tasks, done, today.slice(0, 7), today, data.settings);
-  const summary = daily.length || month.all[1] ? `<section class="summary">
-    ${daily.length ? `<div class="ring" style="--p:${count / daily.length * 100}"><b>${count}/${daily.length}</b></div>` : ''}
-    <div><b>${!daily.length ? 'No daily tasks today' : left ? `${left} daily ${left === 1 ? 'task' : 'tasks'} left` : 'All daily tasks done'}</b>
-      <span>This month: ${percent(month.all)} done</span></div></section>` : '';
-  const part = type => {
-    const period = Logic.periodOf(type, today);
-    const list = tasks.filter(t => t.type === type && Logic.applies(t, period));
-    const off = !Logic.lastWorkingDay(type, period, data.settings);
-    const ticked = list.filter(t => statusOf(t, period) === 'done').length;
-    const due = type === 'daily' ? '' : `Finish by ${longDate(Logic.lastWorkingDay(type, period, data.settings) || Logic.periodEnd(type, period))}`;
-    return `<section>${title(NAMES[type], list.length && !off ? `${ticked} of ${list.length} done` : '')}
-      ${off ? empty(type === 'daily' ? `Leave today${data.settings.holidays[today] ? ': ' + esc(data.settings.holidays[today]) : ''}.` : 'On leave for this whole period.')
-        : list.length ? `<ul class="rows">${list.map(t => tickRow(t, period, due)).join('')}</ul>` : empty(`No ${type} tasks given.`)}</section>`;
+}
+const lateOpen = () => lateTasks().filter(([t, p]) => statusOf(t, p) === 'late').length;
+const openCount = () => lateOpen() + myTasks().filter(([t, p]) => statusOf(t, p) === 'pending').length;
+
+function todayPage() {
+  const today = data.today, late = lateTasks(), lateLeft = lateOpen();
+  const by = Object.fromEntries(TYPES.map(type => {
+    const list = myTasks().filter(([t]) => t.type === type);
+    return [type, { list, off: !Logic.lastWorkingDay(type, Logic.periodOf(type, today), data.settings),
+      done: list.filter(([t, p]) => statusOf(t, p) === 'done').length }];
+  }));
+  const month = Logic.score(tasksOf(data.me.id), done, today.slice(0, 7), today, data.settings);
+  const badge = ({ list, off, done: n }) => !list.length ? 'No tasks' : off && !n ? 'Leave' : n === list.length ? 'Completed' : '';
+  const card = (type, pic) => { const b = badge(by[type]); return `<div class="stat ${type}"><i>${pic}</i>${b ? `<em>${b}</em>` : ''}
+    <b>${by[type].list.length ? `${by[type].done} / ${by[type].list.length}` : 0}</b><span>${NAMES[type]} tasks</span></div>`; };
+  const progress = by.daily.list.length && !(by.daily.off && !by.daily.done) ? Math.round(by.daily.done / by.daily.list.length * 100) : null;
+  const holiday = data.settings.holidays[today];
+  const panel = (type, name, pic) => {
+    const { list, off, done: n } = by[type];
+    const none = (head, text) => `<div class="nothing">${ICONS.tracker}<b>${head}</b><p>${text}</p></div>`;
+    return `<section class="panel"><header class="panel-head"><i>${pic}</i><div><h2>${name}</h2></div>${list.length && !off ? `<span class="count">${n} of ${list.length} done</span>` : ''}</header>
+      ${off ? none(type === 'daily' ? 'Leave today' : 'On leave', holiday && type === 'daily' ? esc(holiday) : 'Nothing to do.')
+        : list.length ? `<ul class="todo">${list.map(([t, p]) => myRow(t, p, type === 'daily' ? 'Daily' : dueText(t, p))).join('')}</ul>`
+        : none(`No ${type} tasks given`, 'You are all caught up.')}</section>`;
   };
-  return `${pageHead('Today', show(today, { weekday: 'long', day: 'numeric', month: 'long' }))}
-    <div class="cols"><div>${summary}
-      ${late.length ? `<section class="overdue">${title('Overdue', open ? 'Last day to mark' : '')}<ul class="rows">${late.map(([t, p]) =>
-        tickRow(t, p, t.type === 'daily' ? longDate(p) : `${NAMES[t.type]}, ended ${longDate(yesterday)}`)).join('')}</ul></section>` : ''}
-      ${part('daily')}</div><div>${part('weekly')}${part('monthly')}</div></div>`;
+  const alerts = openCount(), dark = document.documentElement.dataset.theme === 'dark';
+  return `<svg class="waves top-waves" viewBox="0 0 800 160" preserveAspectRatio="none" aria-hidden="true"><path d="M0 160C160 150 230 40 400 34S600 95 800 20V0H620C540 60 440 20 330 60S130 150 0 160Z"/><path d="M420 160C520 130 600 40 700 0H800V110C700 90 560 140 420 160Z"/></svg>
+    <header class="page-head hello"><div><h1><span id="greeting">${greeting()}</span>, <span class="me-name">${esc(data.me.name)}</span> <span aria-hidden="true">👋</span></h1>
+        <p>Here is your task progress for today.</p></div>
+      <div class="top-tools"><span class="chip">${ICONS.tracker}${longDate(today)}</span>
+        <button class="round" data-act="alerts" aria-label="Notifications${alerts ? `, ${alerts} open` : ''}">${ICONS.bell}${alerts ? '<i></i>' : ''}</button>
+        <button class="switch" data-act="flip-theme" role="switch" aria-checked="${dark}" aria-label="Dark mode">${ICONS.sun}${ICONS.moon}</button></div></header>
+    <div class="stats-row">${card('daily', ICONS.today)}${card('weekly', ICONS.tracker)}${card('monthly', ICONS.layers)}
+      <div class="stat progress"><i class="mini-ring" style="--p:${progress ?? 0}"></i><b>${progress === null ? '–' : progress + '%'}</b><span>Today's progress</span>
+        <span class="meter" aria-hidden="true"><i style="width:${progress ?? 0}%"></i></span><small>This month ${percent(month.all)}</small></div></div>
+    ${late.length ? `<section class="panel overdue"><header class="panel-head"><i>${ICONS.info}</i><div><h2>Overdue</h2></div>${lateLeft ? '<span class="count">Last day to mark</span>' : ''}</header>
+      <ul class="todo">${late.map(([t, p]) => myRow(t, p, t.type === 'daily' ? longDate(p) : `${NAMES[t.type]}, ended ${longDate(Logic.addDays(today, -1))}`)).join('')}</ul></section>` : ''}
+    <div class="today-cols">${panel('daily', "Today's tasks", ICONS.tasks)}<div>${panel('weekly', 'This week', ICONS.tracker)}${panel('monthly', 'This month', ICONS.layers)}</div></div>`;
+}
+
+/* ---------- Employee: my tasks ---------- */
+
+function myResults() {
+  const find = ui.search.trim().toLowerCase();
+  const all = myTasks().filter(([t]) => t.type === ui.type);
+  const list = all.filter(([t, p]) => t.title.toLowerCase().includes(find) && (ui.show === 'all' || (statusOf(t, p) === 'done') === (ui.show === 'done')));
+  return list.length ? `<ul class="todo cards">${list.map(([t, p]) => myRow(t, p, t.type === 'daily' ? 'Daily' : dueText(t, p))).join('')}</ul>`
+    : empty(all.length ? 'No tasks match.' : `No ${ui.type} tasks given.`);
+}
+function minePage() {
+  const open = openCount();
+  return taskFrame('My tasks', open ? `${open} still open` : 'All done for now', myTasks().map(([t]) => t), '', myResults());
 }
 
 /* ---------- Tracker ---------- */
@@ -285,16 +332,20 @@ function taskResults() {
 
 function tasksPage() {
   if (!activeUsers().length) return pageHead('Tasks') + empty('Create an employee login in Settings first.');
-  const all = openTasks();
-  return `${pageHead('Tasks', 'Manage and track all tasks by time period', `<div class="tools">
-      <label class="search">${ICONS.search}<input id="task-search" type="search" placeholder="Search tasks…" aria-label="Search tasks or people" value="${esc(ui.search)}" autocomplete="off"></label>
-      <button class="btn filter" data-act="filter" aria-expanded="${ui.filter}" aria-label="Filter">${ICONS.filter}${ui.show === 'all' ? '' : '<i></i>'}</button>
-      <button class="btn main" data-act="new-task">${ICONS.plus}Add task</button></div>`)}
+  return taskFrame('Tasks', 'Manage and track all tasks by time period', openTasks(),
+    `<button class="btn main" data-act="new-task">${ICONS.plus}Add task</button>`, taskResults());
+}
+
+// Title, search, filter and period tabs, shared by admin and employee.
+function taskFrame(name, sub, all, button, results) {
+  return `${pageHead(name, sub, `<div class="tools">
+      <label class="search">${ICONS.search}<input id="task-search" type="search" placeholder="Search tasks…" aria-label="Search tasks${isAdmin() ? ' or people' : ''}" value="${esc(ui.search)}" autocomplete="off"></label>
+      <button class="btn filter" data-act="filter" aria-expanded="${ui.filter}" aria-label="Filter">${ICONS.filter}${ui.show === 'all' ? '' : '<i></i>'}</button>${button}</div>`)}
     ${ui.filter ? `<fieldset class="filters"><legend class="sr">Show</legend><div class="checks">${[['all', 'All'], ['pending', 'Not done'], ['done', 'Done']].map(([v, n]) =>
       `<label><input type="radio" name="show" value="${v}" ${v === ui.show ? 'checked' : ''}>${n}</label>`).join('')}</div></fieldset>` : ''}
     <div class="periods">${TYPES.map(type => { const n = all.filter(t => t.type === type).length;
       return `<button data-act="type" data-type="${type}" aria-pressed="${type === ui.type}"><i>${ICONS.tracker}</i><span><b>${NAMES[type]}</b>${n} ${n === 1 ? 'task' : 'tasks'}</span></button>`; }).join('')}</div>
-    <div id="task-results">${taskResults()}</div>`;
+    <div id="task-results">${results}</div>`;
 }
 
 function settingsPage() {
@@ -389,17 +440,18 @@ function render() {
   if (!token) { $('#app').innerHTML = loginPage(); return; }
   if (!data) { $('#app').innerHTML = `<main class="login">${BRAND}<p class="empty busy">Loading your tasks…</p></main>`; return; }
   const tabs = isAdmin() ? { team: 'Team', tasks: 'Tasks', profile: 'Profile', settings: 'Settings' }
-    : { today: 'Today', tracker: 'Tracker', profile: 'Profile' };
-  const page = { today: todayPage, tracker: () => tracker(data.me.id), team: teamPage, tasks: tasksPage, settings: settingsPage, profile: profilePage }[ui.tab];
+    : { today: 'Today', mine: 'My tasks', tracker: 'Tracker', profile: 'Profile' };
+  const pics = { ...ICONS, today: ICONS.home, mine: ICONS.tasks }, badge = isAdmin() ? 0 : openCount();
+  const page = { today: todayPage, mine: minePage, tracker: () => tracker(data.me.id), team: teamPage, tasks: tasksPage, settings: settingsPage, profile: profilePage }[ui.tab];
   const focus = document.activeElement?.closest?.('#app [data-act]');
   const selector = focus && '[data-act]' + Object.entries(focus.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('');
   const active = document.activeElement, caret = [active?.selectionStart, active?.selectionEnd];
   const field = active?.id === 'task-search' ? '#task-search' : active?.name === 'sort' ? '[name=sort]'
     : active?.name === 'show' ? '[name=show]:checked' : '';
   $('#app').innerHTML = `<div class="shell"><nav aria-label="Main">${BRAND}${Object.entries(tabs).map(([k, v]) =>
-      `<button data-act="tab" data-tab="${k}" ${k === ui.tab ? 'aria-current="page"' : ''}>${ICONS[k]}<span>${v}</span></button>`).join('')}
-      <button class="me" data-act="tab" data-tab="profile" title="Open profile"><i>${face()}</i><span><b>${esc(data.me.name)}</b>${longDate(data.today)}</span></button></nav>
-    <main class="${ui.tab === 'tasks' || ['settings', 'profile'].includes(ui.tab) || (ui.tab === 'team' && !ui.person) ? 'wide' : ''}">${page()}</main></div>`;
+      `<button data-act="tab" data-tab="${k}" ${k === ui.tab ? 'aria-current="page"' : ''}>${pics[k]}<span>${v}</span>${k === 'mine' && badge ? `<em aria-label="${badge} open">${badge}</em>` : ''}</button>`).join('')}
+      <button class="me" data-act="tab" data-tab="profile" title="Open profile"><i>${face()}</i><span><b>${esc(data.me.name)}</b>${isAdmin() ? longDate(data.today) : 'Employee'}</span>${ICONS.next}</button></nav>
+    <main class="${ui.tab === 'tasks' || ['settings', 'profile', 'today', 'mine'].includes(ui.tab) || (ui.tab === 'team' && !ui.person) ? 'wide' : ''}">${page()}</main></div>`;
   if (field) {
     const again = $(field);
     again?.focus({ preventScroll: true });
@@ -437,7 +489,8 @@ const ACTS = {
 
   async tick(d) {
     const key = Logic.key(d.task, d.period), next = !done[key];
-    const apply = on => { if (on) done[key] = true; else delete done[key]; data.done = Object.keys(done); store.set('state', data); render(); };
+    const stamp = next ? `${data.today} ${new Date().toTimeString().slice(0, 5)}` : data.times?.[key] || '';
+    const apply = on => { if (on) done[key] = true; else delete done[key]; data.done = Object.keys(done); (data.times ??= {})[key] = on ? stamp : ''; store.set('state', data); render(); };
     (ui.ticked ??= new Set()).add(key); // keeps an overdue row visible so it can be undone
     loadId++; saving++;
     apply(next);
@@ -450,6 +503,18 @@ const ACTS = {
   },
 
   type(d) { ui.type = d.type; render(); },
+  'flip-theme'() { Theme.set(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); render(); },
+  alerts() {
+    const late = lateOpen(), open = myTasks().filter(([t, p]) => statusOf(t, p) === 'pending');
+    const lines = TYPES.map(type => [open.filter(([t]) => t.type === type).length, type]).filter(([n]) => n);
+    $('#dialog').innerHTML = `<h2>Notifications</h2>
+      ${late || lines.length ? `<ul class="items">${late ? `<li><i class="avatar bad">${late}</i><span>Overdue<small>Today is the last day to mark ${late === 1 ? 'it' : 'them'}</small></span></li>` : ''}
+        ${lines.map(([n, type]) => `<li><i class="avatar a0">${n}</i><span>${NAMES[type]} ${n === 1 ? 'task' : 'tasks'} open<small>${
+          type === 'daily' ? 'Finish today' : dueText(...open.find(([t]) => t.type === type))}</small></span></li>`).join('')}</ul>` : empty('Nothing open. You are all caught up.')}
+      <div class="btns"><button class="btn main" data-act="close">Close</button><button class="btn" data-act="reminder-settings">Reminder settings</button></div>`;
+    $('#dialog').showModal();
+  },
+  'reminder-settings'() { $('#dialog').close(); ui.section = 'preferences'; return ACTS.tab({ tab: 'profile' }); },
   section(d) { ui.section = d.section; render(); },
   view(d) { prefs.view = d.view; store.set('prefs', prefs); render(); },
   filter() { ui.filter = !ui.filter; render(); },
@@ -546,7 +611,7 @@ async function submit(form) {
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
-  const quick = ['tick', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter', 'section'].includes(el.dataset.act);
+  const quick = ['tick', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter', 'section', 'alerts', 'flip-theme'].includes(el.dataset.act);
   if (!quick) el.disabled = true;
   try { await ACTS[el.dataset.act]({ ...el.dataset }); }
   catch (err) { toast(err.message); }
@@ -574,7 +639,7 @@ document.addEventListener('change', e => {
 document.addEventListener('input', e => {
   if (e.target.id !== 'task-search') return;
   ui.search = e.target.value;
-  $('#task-results').innerHTML = taskResults();
+  $('#task-results').innerHTML = isAdmin() ? taskResults() : myResults();
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();
@@ -589,6 +654,9 @@ document.addEventListener('visibilitychange', () => {
   const typing = $('#dialog').open || document.activeElement?.matches('input, select');
   if (!document.hidden && token && !saving && !typing && Date.now() - loadedAt > 60000) load().catch(() => {});
 });
+
+// The greeting follows the clock while the app stays open.
+setInterval(() => { const el = $('#greeting'); if (el && el.textContent !== greeting()) el.textContent = greeting(); }, 30000);
 
 async function checkPush() {
   if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) ui.push = 'none';

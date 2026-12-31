@@ -233,7 +233,7 @@ function authenticate_(token) {
 function doneMap_(sheetNames) {
   var done = {};
   sheetNames.filter(function (n, i) { return sheetNames.indexOf(n) === i; }).forEach(function (n) {
-    rows_(n).forEach(function (d) { done[Logic.key(d.taskId, d.period)] = true; });
+    rows_(n).forEach(function (d) { done[Logic.key(d.taskId, d.period)] = d.doneAt || 'yes'; });
   });
   return done;
 }
@@ -277,7 +277,10 @@ var ACTIONS = {
     var tasks = rows_('Tasks').filter(function (t) { return admin || t.userId === me.id; });
     var mine = {};
     tasks.forEach(function (t) { mine[t.id] = true; });
-    var done = doneMap_(currentSheets_(today).concat('Done ' + month));
+    var done = doneMap_(currentSheets_(today).concat('Done ' + month)), times = {};
+    if (!admin) {
+      Object.keys(done).forEach(function (k) { if (mine[k.split('|')[0]]) times[k] = done[k]; });
+    }
     return {
       today: today, month: month,
       me: { id: me.id, name: me.name, username: me.username, role: me.role, photo: me.photo },
@@ -291,6 +294,7 @@ var ACTIONS = {
         return { id: t.id, userId: t.userId, title: t.title, type: t.type, start: t.start, end: t.end };
       }),
       done: Object.keys(done).filter(function (k) { return mine[k.split('|')[0]]; }),
+      times: times, // when each was ticked, for the employee's own list
       pushKey: PropertiesService.getScriptProperties().getProperty('VAPID_PUBLIC')
     };
   } },

@@ -149,6 +149,15 @@ test('profile photo: saved, checked and removable, also in an older sheet', () =
   assert.equal(ok(b.call('state', {}, priya)).me.photo, '');
 });
 
+test('employees get the time of their own ticks only', () => {
+  const { b, admin, priya, ravi, add, tick } = office();
+  const id = add('Open shop', 'daily');
+  ok(tick(id, '2026-12-01'));
+  assert.deepEqual(ok(b.call('state', {}, priya)).times, { [`${id}|2026-12-01`]: '2026-12-01 10:30' });
+  assert.deepEqual(ok(b.call('state', {}, ravi)).times, {});
+  assert.deepEqual(ok(b.call('state', {}, admin)).times, {});
+});
+
 test('sheet formulas cannot be typed in; setup can be repeated', () => {
   const { b, admin, add } = office();
   add('=IMPORTXML("x")', 'daily');
