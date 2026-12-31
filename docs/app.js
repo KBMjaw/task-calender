@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const TYPES = ['daily', 'weekly', 'monthly'];
 const NAMES = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' };
-const STATES = { done: 'Done', pending: 'Pending', late: 'Overdue, mark today', missed: 'Missed', off: 'Leave', future: 'Not yet' };
+const STATES = { done: 'Done', pending: 'Pending', late: 'Overdue', missed: 'Missed', off: 'Leave', future: 'Not yet' };
 const MARKS = { done: '✓', late: '!', missed: '✕' };
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -65,6 +65,18 @@ const statusOf = (t, p) => Logic.status(t, p, !!done[Logic.key(t.id, p)], data.t
 const canTick = (t, p) => Logic.canTick(t, p, data.today, data.settings, isAdmin());
 const percent = ([a, b]) => (b ? Math.round(a / b * 100) + '%' : '–');
 const title = (text, side = '') => `<div class="title"><h2>${text}</h2><span>${side}</span></div>`;
+const pageHead = (text, sub = '', side = '') => `<header class="page-head"><div><h1>${text}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${side}</header>`;
+const icon = path => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+const ICONS = {
+  today: icon('<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.7L16 9.5"/>'),
+  tracker: icon('<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 2.8V7M16 2.8V7M3.5 10.5h17"/>'),
+  team: icon('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18.2 14.6A6.5 6.5 0 0 1 21.5 20"/>'),
+  tasks: icon('<path d="M9.5 6H21M9.5 12H21M9.5 18H21M3 6l1.4 1.4L7 4.8M3 12l1.4 1.4L7 10.8M3 18l1.4 1.4L7 16.8"/>'),
+  settings: icon('<path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/>'),
+  profile: icon('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>'),
+  back: icon('<path d="m14.5 5-7 7 7 7"/>'),
+  next: icon('<path d="m9.5 5 7 7-7 7"/>'),
+};
 const empty = text => `<p class="empty">${text}</p>`;
 
 function tickRow(t, period, note = '') {
@@ -88,40 +100,48 @@ function todayPage() {
     if (wasLate && (!done[Logic.key(t.id, prev)] || ui.ticked?.has(Logic.key(t.id, prev)))) late.push([t, prev]);
   });
   const open = late.filter(([t, p]) => statusOf(t, p) === 'late').length;
-  const parts = TYPES.map(type => {
+  const daily = tasks.filter(t => t.type === 'daily').map(t => statusOf(t, today)).filter(x => x === 'done' || x === 'pending');
+  const count = daily.filter(x => x === 'done').length, left = daily.length - count;
+  const month = Logic.score(tasks, done, today.slice(0, 7), today, data.settings);
+  const summary = daily.length || month.all[1] ? `<section class="summary">
+    ${daily.length ? `<div class="ring" style="--p:${count / daily.length * 100}"><b>${count}/${daily.length}</b></div>` : ''}
+    <div><b>${!daily.length ? 'No daily tasks today' : left ? `${left} daily ${left === 1 ? 'task' : 'tasks'} left` : 'All daily tasks done'}</b>
+      <span>This month: ${percent(month.all)} done</span></div></section>` : '';
+  const part = type => {
     const period = Logic.periodOf(type, today);
     const list = tasks.filter(t => t.type === type && Logic.applies(t, period));
     const off = !Logic.lastWorkingDay(type, period, data.settings);
-    const count = list.filter(t => statusOf(t, period) === 'done').length;
+    const ticked = list.filter(t => statusOf(t, period) === 'done').length;
     const due = type === 'daily' ? '' : `Finish by ${longDate(Logic.lastWorkingDay(type, period, data.settings) || Logic.periodEnd(type, period))}`;
-    return `<section>${title(NAMES[type], list.length && !off ? `${count} of ${list.length} done` : '')}
+    return `<section>${title(NAMES[type], list.length && !off ? `${ticked} of ${list.length} done` : '')}
       ${off ? empty(type === 'daily' ? `Leave today${data.settings.holidays[today] ? ': ' + esc(data.settings.holidays[today]) : ''}.` : 'On leave for this whole period.')
         : list.length ? `<ul class="rows">${list.map(t => tickRow(t, period, due)).join('')}</ul>` : empty(`No ${type} tasks given.`)}</section>`;
-  }).join('');
-  return `${open ? `<p class="note"><b>${open} overdue.</b> Today is the last day to mark ${open === 1 ? 'it' : 'them'}.</p>` : ''}
-    ${late.length ? `<section>${title('Overdue')}<ul class="rows">${late.map(([t, p]) =>
-      tickRow(t, p, t.type === 'daily' ? longDate(p) : `${NAMES[t.type]}, ended ${longDate(yesterday)}`)).join('')}</ul></section>` : ''}${parts}`;
+  };
+  return `${pageHead('Today', show(today, { weekday: 'long', day: 'numeric', month: 'long' }))}
+    <div class="cols"><div>${summary}
+      ${late.length ? `<section class="overdue">${title('Overdue', open ? 'Last day to mark' : '')}<ul class="rows">${late.map(([t, p]) =>
+        tickRow(t, p, t.type === 'daily' ? longDate(p) : `${NAMES[t.type]}, ended ${longDate(yesterday)}`)).join('')}</ul></section>` : ''}
+      ${part('daily')}</div><div>${part('weekly')}${part('monthly')}</div></div>`;
 }
 
 /* ---------- Tracker ---------- */
 
-const C = 500, OUTER = 497, BAND = 44, INNER = 150;
+const C = 500, OUTER = 498, BAND = 50, INNER = 152;
 function point(r, a) { return `${(C + r * Math.sin(a)).toFixed(2)} ${(C - r * Math.cos(a)).toFixed(2)}`; }
 function sector(r1, r2, a1, a2) {
   return `M${point(r2, a1)}A${r2} ${r2} 0 0 1 ${point(r2, a2)}L${point(r1, a2)}A${r1} ${r1} 0 0 0 ${point(r1, a1)}Z`;
 }
 
 function wheel(tasks, days, score) {
-  const rings = Math.max(10, tasks.length), edge = OUTER - BAND, step = (edge - INNER) / rings;
-  const size = Math.min(24, step * 0.78), limit = Math.floor(440 / (size * 0.53));
+  const rings = Math.max(5, tasks.length), edge = OUTER - BAND, step = (edge - INNER) / rings;
+  const size = Math.min(33, step * 0.78), limit = Math.floor(465 / (size * 0.5));
   const turn = Math.PI * 1.5 / days.length;
   let names = '';
-  for (let i = 0; i < rings; i++) {
-    const y = C - edge + step * i, t = tasks[i];
-    names += `<line class="line" x1="4" x2="${C}" y1="${y + step}" y2="${y + step}"/>
-      <text x="8" y="${y + step * 0.74}" font-size="${size}"><tspan font-weight="700">${i + 1}</tspan>${t
-        ? `<tspan x="46">${esc(t.title.length > limit ? t.title.slice(0, limit - 1) + '…' : t.title)}</tspan><title>${esc(t.title)}</title>` : ''}</text>`;
-  }
+  tasks.forEach((t, i) => {
+    const y = C - edge + step * i;
+    names += `<line class="line" x1="0" x2="${C - 14}" y1="${y + step}" y2="${y + step}"/>
+      <text class="task" x="0" y="${y + step / 2}" font-size="${size}">${esc(t.title.length > limit ? t.title.slice(0, limit - 1) + '…' : t.title)}<title>${esc(t.title)}</title></text>`;
+  });
   const wedges = days.map((d, i) => {
     const a1 = turn * i, a2 = a1 + turn, mid = (a1 + a2) / 2, r = OUTER - BAND / 2;
     let cells = '', count = 0, due = 0;
@@ -137,17 +157,15 @@ function wheel(tasks, days, score) {
       <text class="label${d === data.today ? ' today' : ''}" x="${x}" y="${y}">${i + 1}</text></g>`;
   }).join('');
   return `<svg class="wheel" viewBox="0 0 1000 1000" role="group" aria-label="Daily tasks, one ring per task and one slice per day">
-    <rect class="band" x="4" y="${C - OUTER}" width="${C - 4}" height="${BAND}"/>${names}${wedges}
-    <text x="20" y="428" font-size="70" style="font-family:Playball,cursive">Daily</text>
-    <rect x="8" y="452" width="322" height="8" fill="#ffd51c"/>
-    <text x="${C}" y="${C - 4}" text-anchor="middle" font-size="68" font-weight="700">${percent(score.daily)}</text>
-    <text x="${C}" y="${C + 36}" text-anchor="middle" font-size="25" fill="#64605a">daily done</text></svg>`;
+    ${names}${wedges}
+    <text class="big" x="${C}" y="${C + 6}">${percent(score.daily)}</text>
+    <text class="small" x="${C}" y="${C + 44}">daily done</text></svg>`;
 }
 
 function periodGrid(type, tasks) {
   const periods = Logic.periodsIn(type, ui.month);
   if (!tasks.length) return empty(`No ${type} tasks this month.`);
-  const head = type === 'weekly' ? `<thead><tr><td style="border:0;width:auto"></td>${periods.map((p, i) =>
+  const head = type === 'weekly' ? `<thead><tr><td></td>${periods.map((p, i) =>
     `<th scope="col" title="From ${longDate(p)}">W${i + 1}</th>`).join('')}</tr></thead>` : '';
   return `<table class="grid">${head}<tbody>${tasks.map(t => `<tr><th scope="row">${esc(t.title)}</th>${periods.map((p, i) => {
     const s = statusOf(t, p);
@@ -156,24 +174,26 @@ function periodGrid(type, tasks) {
   }).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
-function tracker(userId) {
+function tracker(userId, name = '') {
   const all = tasksOf(userId), days = Logic.daysOfMonth(ui.month);
   const inMonth = type => all.filter(t => t.type === type &&
     Logic.periodsIn(type, ui.month).some(p => Logic.applies(t, p) || done[Logic.key(t.id, p)]));
   const daily = inMonth('daily'), score = Logic.score(all, done, ui.month, data.today, data.settings);
   const due = daily.filter(t => Logic.applies(t, ui.day));
   const holiday = data.settings.holidays[ui.day];
-  return `<div class="month"><button class="btn small" data-act="month" data-step="-1" aria-label="Previous month">‹</button>
-      <b>${monthName(ui.month)}</b>
-      <button class="btn small" data-act="month" data-step="1" aria-label="Next month">›</button></div>
-    <p class="hint" style="text-align:center">Overall <b>${percent(score.all)}</b>, ${score.all[0]} of ${score.all[1]} done</p>
-    <div class="sheet"><div class="wheel-box">${wheel(daily, days, score)}
+  const stat = (label, value) => `<div><dt>${label}</dt><dd>${percent(value)}</dd></div>`;
+  return `${pageHead(name ? esc(name) : 'Tracker', `${score.all[0]} of ${score.all[1]} done`, `<div class="month">
+      <button class="icon-btn" data-act="month" data-step="-1" aria-label="Previous month">${ICONS.back}</button>
+      <b>${show(ui.month + '-01', { month: 'short', year: 'numeric' })}</b>
+      <button class="icon-btn" data-act="month" data-step="1" aria-label="Next month">${ICONS.next}</button></div>`)}
+    <dl class="stats">${stat('Overall', score.all)}${TYPES.map(t => stat(NAMES[t], score[t])).join('')}</dl>
+    <div class="cols sheet"><section class="panel">${daily.length ? '' : empty('No daily tasks this month.')}${wheel(daily, days, score)}
       <p class="key">${[['done', 'Done'], ['pending', 'Pending'], ['missed', 'Overdue or missed'], ['off', 'Leave']].map(([c, n]) =>
-        `<span><i style="background:var(--${c})"></i>${n}</span>`).join('')}</p>
-      <section style="margin-top:24px">${title(longDate(ui.day), holiday ? esc(holiday) : Logic.isOff(ui.day, data.settings) ? 'Leave' : '')}
-        ${due.length ? `<ul class="rows">${due.map(t => tickRow(t, ui.day)).join('')}</ul>` : empty('No daily tasks on this day.')}</section></div>
-      <section>${title('Weekly', percent(score.weekly))}${periodGrid('weekly', inMonth('weekly'))}</section>
-      <section>${title('Monthly', percent(score.monthly))}${periodGrid('monthly', inMonth('monthly'))}</section></div>`;
+        `<span><i style="background:var(--cell-${c})"></i>${n}</span>`).join('')}</p></section>
+      <div><section>${title(longDate(ui.day), holiday ? esc(holiday) : Logic.isOff(ui.day, data.settings) ? 'Leave' : 'Selected day')}
+        ${due.length ? `<ul class="rows">${due.map(t => tickRow(t, ui.day)).join('')}</ul>` : empty('No daily tasks on this day.')}</section>
+      <section>${title('Weekly')}${periodGrid('weekly', inMonth('weekly'))}</section>
+      <section>${title('Monthly')}${periodGrid('monthly', inMonth('monthly'))}</section></div></div>`;
 }
 
 /* ---------- Admin ---------- */
@@ -183,51 +203,50 @@ const activeUsers = () => data.users.filter(u => u.active).sort((a, b) => a.name
 function teamPage() {
   if (ui.person) {
     const u = data.users.find(x => x.id === ui.person);
-    return `<div class="month"><button class="btn small" data-act="back">‹ Team</button><b>${esc(u.name)}</b><span></span></div>${tracker(u.id)}`;
+    return `<button class="back" data-act="back">${ICONS.back}Team</button>${tracker(u.id, u.name)}`;
   }
   const month = data.today.slice(0, 7), users = activeUsers();
-  return `<section>${title('Team', monthName(month))}
+  return `${pageHead('Team', monthName(month))}<section>
     ${users.length ? `<ul class="rows">${users.map(u => {
       const tasks = tasksOf(u.id), s = Logic.score(tasks, done, month, data.today, data.settings);
       const today = tasks.filter(t => t.type === 'daily').map(t => statusOf(t, data.today)).filter(x => x === 'done' || x === 'pending');
       const count = today.filter(x => x === 'done').length;
       return `<li><button class="row" data-act="person" data-id="${esc(u.id)}"><span>${esc(u.name)}
         <small>${today.length ? `Today ${count} of ${today.length} done` : 'Nothing due today'}</small></span>
-        <span class="num"><b>${percent(s.all)}</b><small class="${s.missed ? 'red' : ''}">${s.missed} missed</small></span></button></li>`;
+        ${today.length ? `<span class="meter" aria-hidden="true"><i style="width:${count / today.length * 100}%"></i></span>` : ''}
+        <span class="num"><b>${percent(s.all)}</b><small class="${s.missed ? 'red' : ''}">${s.missed} missed</small></span>${ICONS.next}</button></li>`;
     }).join('')}</ul>` : empty('No employees yet. Create their logins in Settings.')}</section>`;
 }
 
 function tasksPage() {
   const users = activeUsers();
-  return `<section>${title('Tasks')}
-      ${users.length ? '<div class="btns"><button class="btn main" data-act="new-task">Add task</button></div>' : empty('Create an employee login in Settings first.')}</section>
+  return `${pageHead('Tasks', '', users.length ? '<button class="btn main" data-act="new-task">Add task</button>' : '')}
+    ${users.length ? '' : empty('Create an employee login in Settings first.')}<div class="cards">
     ${users.map(u => {
       const list = tasksOf(u.id).filter(t => !t.end).sort((a, b) => TYPES.indexOf(a.type) - TYPES.indexOf(b.type));
-      return `<section>${title(esc(u.name), `${list.length} tasks`)}${list.length ? `<ul class="rows">${list.map(t =>
+      return `<section>${title(esc(u.name), `${list.length} ${list.length === 1 ? 'task' : 'tasks'}`)}${list.length ? `<ul class="rows">${list.map(t =>
         `<li class="row"><span>${esc(t.title)}<small>${NAMES[t.type]}</small></span>
-          <button class="btn small" data-act="edit-task" data-id="${esc(t.id)}" aria-label="Edit ${esc(t.title)}">Edit</button></li>`).join('')}</ul>` : empty('No tasks given.')}</section>`;
-    }).join('')}`;
+          <button class="btn quiet" data-act="edit-task" data-id="${esc(t.id)}" aria-label="Edit ${esc(t.title)}">Edit</button></li>`).join('')}</ul>` : empty('No tasks given.')}</section>`;
+    }).join('')}</div>`;
 }
 
 function settingsPage() {
   const s = data.settings, users = data.users.slice().sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
   const holidays = Object.keys(s.holidays).sort().filter(d => d >= data.today.slice(0, 4));
   const hour = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
-  return `<section>${title('Employees')}
+  return `${pageHead('Settings')}<div class="cols settings"><div><section>${title('Employees', '<button class="btn" data-act="new-user">Create login</button>')}
       ${users.length ? `<ul class="rows">${users.map(u => `<li class="row"><span>${esc(u.name)}<small>${esc(u.username)}${u.active ? '' : ', login off'}</small></span>
-        <button class="btn small" data-act="edit-user" data-id="${esc(u.id)}" aria-label="Edit ${esc(u.name)}">Edit</button></li>`).join('')}</ul>` : empty('No employees yet.')}
-      <div class="btns"><button class="btn main" data-act="new-user">Create login</button></div></section>
+        <button class="btn quiet" data-act="edit-user" data-id="${esc(u.id)}" aria-label="Edit ${esc(u.name)}">Edit</button></li>`).join('')}</ul>` : empty('No employees yet.')}</section></div><div>
     <section>${title('Working days')}
-      <form data-form="saveSettings"><fieldset><legend>Weekly leave</legend><div class="checks">${DAYS.map((d, i) =>
+      <form class="panel" data-form="saveSettings"><fieldset><legend>Weekly leave</legend><div class="checks days">${DAYS.map((d, i) =>
         `<label><input type="checkbox" name="weeklyOff" value="${i}" ${s.weeklyOff.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div></fieldset>
         <label class="field">Send reminder at<select name="reminderHour">${Array.from({ length: 24 }, (_, h) =>
           `<option value="${h}" ${h === s.reminderHour ? 'selected' : ''}>${hour(h)}</option>`).join('')}</select></label>
         <p class="hint">Changing weekly leave also changes how past days are counted.</p>
         <p class="error" role="alert"></p><button class="btn main">Save</button></form></section>
-    <section>${title('Holidays')}
+    <section>${title('Holidays', '<button class="btn" data-act="new-holiday">Add holiday</button>')}
       ${holidays.length ? `<ul class="rows">${holidays.map(d => `<li class="row"><span>${esc(s.holidays[d])}<small>${show(d, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</small></span>
-        <button class="btn small" data-act="remove-holiday" data-date="${d}" aria-label="Remove ${esc(s.holidays[d])}">Remove</button></li>`).join('')}</ul>` : empty('No holidays added.')}
-      <div class="btns"><button class="btn" data-act="new-holiday">Add holiday</button></div></section>`;
+        <button class="btn quiet" data-act="remove-holiday" data-date="${d}" aria-label="Remove ${esc(s.holidays[d])}">Remove</button></li>`).join('')}</ul>` : empty('No holidays added.')}</section></div></div>`;
 }
 
 /* ---------- Profile and login ---------- */
@@ -239,39 +258,38 @@ function profilePage() {
     blocked: '<p class="hint">Notifications are blocked. Allow them for this site in your browser settings, then reopen the app.</p>',
     none: '<p class="hint">Reminders need the installed app. On iPhone: open in Safari, tap Share, then Add to Home Screen, and open it from there.</p>',
   }[ui.push];
-  return `<section>${title(esc(data.me.name))}<p class="hint">Username: ${esc(data.me.username)}</p></section>
-    ${isAdmin() ? '' : `<section>${title('Reminders')}${push}</section>`}
-    <section>${title('Password')}<form data-form="changePassword">
+  return `${pageHead(esc(data.me.name), `Username: ${esc(data.me.username)}`, '<button class="btn" data-act="logout">Log out</button>')}<div class="slim">
+    ${isAdmin() ? '' : `<section>${title('Reminders')}<div class="panel">${push}</div></section>`}
+    <section>${title('Password')}<form class="panel" data-form="changePassword">
       <input type="text" name="username" value="${esc(data.me.username)}" autocomplete="username" hidden>
       <label class="field">Current password<input type="password" name="current" autocomplete="current-password" required></label>
       <label class="field">New password<input type="password" name="password" autocomplete="new-password" minlength="6" required></label>
-      <p class="error" role="alert"></p><button class="btn">Change password</button></form></section>
-    <button class="btn" data-act="logout">Log out</button>`;
+      <p class="error" role="alert"></p><button class="btn">Change password</button></form></section></div>`;
 }
 
-const mast = side => `<header class="mast"><div class="mast-in"><h1>Task Tracker</h1><p>${side}</p></div></header>`;
+const BRAND = '<p class="brand"><img src="icons/192.png" alt="" width="32" height="32">Task Tracker</p>';
 
 function loginPage() {
-  return `${mast('')}<main><div class="login">${API_URL ? `${title('Log in')}<form data-form="login">
+  return `<main class="login">${BRAND}${API_URL ? `<form class="panel" data-form="login"><h1>Log in</h1>
     <label class="field">Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
     <label class="field">Password<input type="password" name="password" autocomplete="current-password" required></label>
     <p class="error" role="alert"></p><button class="btn main">Log in</button></form>
     <p class="hint">No login or forgot your password? Ask your admin.</p>`
-    : `${title('Almost ready')}<p>Add your Apps Script address to <code>docs/config.js</code>. The steps are in the README.</p>`}</div></main>`;
+    : `<div class="panel"><h1>Almost ready</h1><p>Add your Apps Script address to <code>docs/config.js</code>. The steps are in the README.</p></div>`}</main>`;
 }
 
 function render() {
   if (!token) { $('#app').innerHTML = loginPage(); return; }
-  if (!data) { $('#app').innerHTML = `${mast('')}<main>${empty('Loading…')}</main>`; return; }
+  if (!data) { $('#app').innerHTML = `<main class="login">${BRAND}<p class="empty busy">Loading your tasks…</p></main>`; return; }
   const tabs = isAdmin() ? { team: 'Team', tasks: 'Tasks', settings: 'Settings', profile: 'Profile' }
     : { today: 'Today', tracker: 'Tracker', profile: 'Profile' };
   const page = { today: todayPage, tracker: () => tracker(data.me.id), team: teamPage, tasks: tasksPage, settings: settingsPage, profile: profilePage }[ui.tab];
-  const wide = ui.tab === 'tracker' || (ui.tab === 'team' && ui.person);
   const focus = document.activeElement?.closest?.('#app [data-act]');
   const selector = focus && '[data-act]' + Object.entries(focus.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('');
-  $('#app').innerHTML = `${mast(`<b>${esc(data.me.name)}</b>${longDate(data.today)}`)}
-    <nav>${Object.entries(tabs).map(([k, v]) => `<button data-act="tab" data-tab="${k}" ${k === ui.tab ? 'aria-current="page"' : ''}>${v}</button>`).join('')}</nav>
-    <main class="${wide ? '' : 'narrow'}">${page()}</main>`;
+  $('#app').innerHTML = `<div class="shell"><nav aria-label="Main">${BRAND}${Object.entries(tabs).map(([k, v]) =>
+      `<button data-act="tab" data-tab="${k}" ${k === ui.tab ? 'aria-current="page"' : ''}>${ICONS[k]}<span>${v}</span></button>`).join('')}
+      <p class="me"><b>${esc(data.me.name)}</b>${longDate(data.today)}</p></nav>
+    <main>${page()}</main></div>`;
   if (selector) $(selector)?.focus({ preventScroll: true });
 }
 
@@ -412,10 +430,10 @@ document.addEventListener('keydown', e => {
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const form = e.target, button = form.querySelector('.btn:not([type=button])'), error = form.querySelector('.error');
-  button.disabled = true; error.textContent = '';
+  button.disabled = true; button.classList.add('busy'); error.textContent = '';
   try { await submit(form); }
   catch (err) { if (error.isConnected) error.textContent = err.message; else toast(err.message); }
-  finally { button.disabled = false; }
+  finally { button.disabled = false; button.classList.remove('busy'); }
 });
 // Fresh data (and the new date) when the app is opened again.
 document.addEventListener('visibilitychange', () => {

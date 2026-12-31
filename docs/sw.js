@@ -1,7 +1,7 @@
 importScripts('config.js');
 
 const CACHE = 'task-tracker';
-const SHELL = ['./', 'styles.css', 'config.js', 'logic.js', 'app.js', 'playball.woff2', 'icons/192.png', 'manifest.webmanifest'];
+const SHELL = ['./', 'styles.css', 'config.js', 'logic.js', 'app.js', 'hanken-grotesk.woff2', 'icons/192.png', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
   self.skipWaiting();
