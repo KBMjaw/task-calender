@@ -41,6 +41,12 @@ Create their logins in **Settings**, add tasks in **Tasks**, then send them the 
 
 The time zone is India. Change `TIME_ZONE` at the top of the script if needed.
 
+## Task Buddy
+
+A small animated character (`docs/buddy.js`, no library or paid service) in the bottom-right corner. It greets, reminds, and celebrates after the sheet has saved a tick: chocolate and stars for each task, a trophy for the whole day, a medal for the week and a crown for the month. Admins see it celebrate when an employee, or everyone, has finished. Each reward is given once.
+
+Turn parts of it on or off in **Profile > Preferences** (admins also in **Settings**), under **Reward Companion**. It follows the device's reduced-motion setting and stops while the tab is hidden.
+
 ## Good to know
 
 - **Profile photos** are moved and zoomed into place, then saved as a small picture, as text in the `Users` sheet.

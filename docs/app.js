@@ -67,8 +67,54 @@ function accept(d, id) {
   store.set('state', d);
   useData(d);
   render();
+  if (isAdmin()) Buddy.emit('team', teamAchievements());
 }
 const isAdmin = () => data.me.role === 'admin';
+
+/* ---------- Task Buddy ---------- */
+
+const unsaved = new Set(); // ticks shown on screen that the server has not confirmed yet
+// Where a person stands in the current day, week or month, counting saved ticks only.
+function goal(userId, type) {
+  const period = Logic.periodOf(type, data.today);
+  const states = tasksOf(userId).filter(t => t.type === type)
+    .map(t => unsaved.has(Logic.key(t.id, period)) && done[Logic.key(t.id, period)] ? 'pending' : statusOf(t, period)).filter(s => s === 'done' || s === 'pending');
+  return { type, period, total: states.length, done: states.filter(s => s === 'done').length };
+}
+function teamAchievements() {
+  return TYPES.flatMap(type => {
+    const people = activeUsers().map(u => ({ u, ...goal(u.id, type) })).filter(g => g.total), ready = people.filter(g => g.done === g.total);
+    return [...ready.map(g => ({ key: `${type}|${g.period}|${g.u.id}|${g.total}`, type, name: g.u.name })),
+      ...(people.length > 1 && ready.length === people.length ? [{ key: `${type}|${people[0].period}|everyone|${people.map(g => g.total)}`, type, everyone: true }] : [])];
+  });
+}
+function updateBuddy() {
+  if (!token || !data) return Buddy.update(null);
+  const today = isAdmin() ? activeUsers().map(u => goal(u.id, 'daily')).reduce((a, g) => ({ done: a.done + g.done, total: a.total + g.total }), { done: 0, total: 0 }) : goal(data.me.id, 'daily');
+  const home = ui.tab === (isAdmin() ? 'team' : 'today');
+  Buddy.update({ id: data.me.id, name: data.me.name, admin: isAdmin() }, { today, home, open: isAdmin() ? 0 : openCount(), late: isAdmin() ? 0 : lateOpen(),
+    busy: () => saving > 0 || $('#dialog').open || !!document.activeElement?.matches('input, select, textarea') });
+  if (home) Buddy.emit('open');
+}
+// Runs once the sheet has the tick, never for one that failed or was undone.
+function reward(d) {
+  const task = data.tasks.find(t => t.id === d.task);
+  if (!task) return;
+  for (const el of document.querySelectorAll(`#app [data-task="${CSS.escape(d.task)}"][data-period="${d.period}"]`)) (el.querySelector('.box, .cell') || el).classList.add('just-done');
+  document.querySelector('.stat.progress .meter i')?.classList.add('just-grew');
+  if (isAdmin()) return Buddy.emit('team', teamAchievements());
+  Buddy.emit('task-done', { ...goal(data.me.id, task.type), key: Logic.key(d.task, d.period), current: d.period === Logic.periodOf(task.type, data.today) });
+}
+function buddyPanel() {
+  const s = Buddy.settings;
+  const row = (key, label, hint) => `<li><label><span>${label}<small>${hint}</small></span><input type="checkbox" role="switch" name="buddy" value="${key}" ${s[key] ? 'checked' : ''} ${key !== 'on' && (!s.on || (key === 'chocolate' && !s.party)) ? 'disabled' : ''}></label></li>`;
+  return `<section class="panel" id="buddy-settings">${panelHead(ICONS.gift, 'Reward Companion', 'Task Buddy cheers when tasks are done')}
+    <ul class="switches">${row('on', 'Character', 'Show Task Buddy in the corner')}${row('party', 'Celebrations', 'Jumping, stars and confetti')}${row('chocolate', 'Chocolate showers', 'Falling chocolate bars')}${row('sound', 'Sound effects', 'A short chime with each celebration')}</ul>
+    <fieldset><legend>Animation intensity</legend><div class="checks choice">${[['minimal', 'Minimal'], ['normal', 'Normal'], ['expressive', 'Expressive']].map(([v, n]) =>
+      `<label><input type="radio" name="buddy-level" value="${v}" ${v === s.level ? 'checked' : ''} ${s.on ? '' : 'disabled'}>${n}</label>`).join('')}</div></fieldset>
+    <button class="btn" data-act="buddy-preview" ${s.on ? '' : 'disabled'}>Show me</button>
+    <p class="hint">Saved for your login on this device.</p></section>`;
+}
 
 /* ---------- Shared pieces ---------- */
 
@@ -110,6 +156,7 @@ const ICONS = {
   back: icon('<path d="m14.5 5-7 7 7 7"/>'),
   search: icon('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'),
   filter: icon('<path d="M4 5h16l-6.2 7.4V19l-3.6-2v-4.6z"/>'),
+  gift: icon('<path d="M4 11h16v9H4zM3 7.500h18V11H3zM12 7.500V20M12 7.500C9 7.500 7 6.500 7 5s3-2 5 2.500C14 3 17 3.500 17 5s-2 2.500-5 2.500z"/>'),
   minus: icon('<path d="M5 12h14"/>'),
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
   edit: icon('<path d="m4 20 .9-4.1L16.2 4.6a1.9 1.9 0 0 1 2.7 0l.5.5a1.9 1.9 0 0 1 0 2.7L8.1 19.1zM14 6.8l3.2 3.2"/>'),
@@ -430,7 +477,7 @@ function settingsPage() {
       ${panelHead(ICONS.tracker, 'Holidays', 'Manage company holidays', `<button class="btn soft" data-act="new-holiday">${ICONS.plus}Add holiday</button>`)}
       ${holidays.length ? `<ul class="items">${holidays.map(d => `<li><i class="avatar a0" aria-hidden="true">${ICONS.tracker}</i>
         <span>${esc(s.holidays[d])}<small>${show(d, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</small></span>
-        <button class="icon-btn danger" data-act="remove-holiday" data-date="${d}" aria-label="Remove ${esc(s.holidays[d])}" title="Remove">${ICONS.trash}</button></li>`).join('')}</ul>` : empty('No holidays added.')}</section></div></div>`;
+        <button class="icon-btn danger" data-act="remove-holiday" data-date="${d}" aria-label="Remove ${esc(s.holidays[d])}" title="Remove">${ICONS.trash}</button></li>`).join('')}</ul>` : empty('No holidays added.')}</section>${buddyPanel()}</div></div>`;
 }
 
 /* ---------- Profile and login ---------- */
@@ -457,10 +504,10 @@ function profilePage() {
     <div class="checks choice" role="radiogroup" aria-label="Theme">${radios('theme', [['light', 'Light', 'sun'], ['dark', 'Dark', 'moon'], ['system', 'Auto', 'screen']], theme)}</div>
     <p class="hint">Auto follows your phone or computer.</p></section>`;
   const notify = `<section class="panel">${isAdmin() ? panelHead(ICONS.bell, 'Team progress', 'A message as employees finish their daily tasks') : panelHead(ICONS.bell, 'Reminders', 'A message when tasks are still pending')}${push}</section>`;
-  const preferences = isAdmin() ? `${notify}<section class="panel">${panelHead(ICONS.tasks, 'Tasks page', 'How the Tasks page opens on this device')}
+  const preferences = isAdmin() ? `${notify}${buddyPanel()}<section class="panel">${panelHead(ICONS.tasks, 'Tasks page', 'How the Tasks page opens on this device')}
       <fieldset><legend>View</legend><div class="checks choice two">${radios('view', [['grid', 'Cards', 'grid'], ['list', 'List', 'list']], prefs.view)}</div></fieldset>
       <label class="field">Sort people by<select name="sort">${sortOptions()}</select></label></section>`
-    : notify;
+    : notify + buddyPanel();
   const tabs = { account: ['Account', ICONS.profile, account + appearance], appearance: ['Appearance', ICONS.palette, appearance], preferences: ['Preferences', ICONS.sliders, preferences] };
   return `${pageHead('Profile', 'Manage your account, appearance and preferences')}
     <section class="banner"><svg class="waves" viewBox="0 0 800 160" preserveAspectRatio="none" aria-hidden="true">
@@ -575,7 +622,8 @@ function loginPage() {
     : `<div class="panel"><h1>Almost ready</h1><p>Add your Apps Script address to <code>docs/config.js</code>. The steps are in the README.</p></div>`}</main>`;
 }
 
-function render() {
+function render() { draw(); updateBuddy(); }
+function draw() {
   if (!token) { $('#app').innerHTML = loginPage(); return; }
   if (!data) { $('#app').innerHTML = `<main class="login">${BRAND}<p class="empty busy">Loading your tasks…</p></main>`; return; }
   const tabs = isAdmin() ? { team: 'Team', tasks: 'Tasks', profile: 'Profile', settings: 'Settings' }
@@ -637,13 +685,18 @@ const ACTS = {
     const stamp = next ? `${data.today} ${new Date().toTimeString().slice(0, 5)}` : data.times?.[key] || '';
     const apply = on => { if (on) done[key] = true; else delete done[key]; data.done = Object.keys(done); (data.times ??= {})[key] = on ? stamp : ''; months = { [data.month]: data }; store.set('state', data); render(); };
     (ui.ticked ??= new Set()).add(key); // keeps an overdue row visible so it can be undone
-    loadId++; saving++;
+    loadId++; saving++; unsaved.add(key);
+    const user = token;
     apply(next);
     // One at a time, so quick repeated taps reach the sheet in order.
     const sent = tickQueue.then(() => api('tick', { taskId: d.task, period: d.period, done: next }));
     tickQueue = sent.catch(() => {});
-    try { await sent; }
-    catch (e) { if (data) apply(!next); throw e; }
+    try {
+      await sent;
+      unsaved.delete(key);
+      if (user === token && next && done[key]) reward(d);
+    }
+    catch (e) { unsaved.delete(key); if (data) apply(!next); throw e; }
     finally { if (!--saving && stale && token) { stale = false; load().catch(() => {}); } }
   },
 
@@ -654,6 +707,7 @@ const ACTS = {
     toast(`${name}: ${done[Logic.key(d.task, d.period)] ? 'not done' : 'done'}`);
     return ACTS.tick(d);
   },
+  'buddy-preview'() { Buddy.preview(); },
   type(d) { ui.type = d.type; render(); },
   'flip-theme'() { Theme.set(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); render(); },
   alerts() {
@@ -770,7 +824,7 @@ async function submit(form) {
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
-  const quick = ['tick', 'cell', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter', 'section', 'alerts', 'flip-theme', 'zoom'].includes(el.dataset.act);
+  const quick = ['tick', 'cell', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter', 'section', 'alerts', 'flip-theme', 'zoom', 'buddy-preview'].includes(el.dataset.act);
   if (!quick) el.disabled = true;
   try { await ACTS[el.dataset.act]({ ...el.dataset }); }
   catch (err) { toast(err.message); }
@@ -785,6 +839,8 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const { name, value } = e.target;
   if (name === 'theme') Theme.set(value);
+  if (name === 'buddy') { Buddy.set(value, e.target.checked); $('#buddy-settings').outerHTML = buddyPanel(); $(`[name=buddy][value=${value}]`).focus(); }
+  if (name === 'buddy-level') Buddy.set('level', value);
   if (name === 'sort') { prefs.sort = value; store.set('prefs', prefs); render(); }
   if (name === 'view') { prefs.view = value; store.set('prefs', prefs); }
   if (e.target.matches('.photo-input') && e.target.files[0]) {

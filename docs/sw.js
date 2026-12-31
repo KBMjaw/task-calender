@@ -1,7 +1,7 @@
 importScripts('config.js');
 
 const CACHE = 'task-tracker';
-const SHELL = ['./', 'styles.css', 'config.js', 'theme.js', 'logic.js', 'app.js', 'hanken-grotesk.woff2', 'icons/192.png', 'manifest.webmanifest'];
+const SHELL = ['./', 'styles.css', 'config.js', 'theme.js', 'logic.js', 'buddy.js', 'buddy.css', 'app.js', 'hanken-grotesk.woff2', 'icons/192.png', 'manifest.webmanifest'];
 
 const fetchShell = () => Promise.all(SHELL.map(async path => {
   const res = await fetch(path, { cache: 'no-cache' });

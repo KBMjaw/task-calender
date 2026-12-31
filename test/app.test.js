@@ -285,3 +285,11 @@ test('push reminder: right people, once, validly signed', () => {
   assert.equal(ok(b.call('pending', { endpoint })), null, 'dead subscription removed');
   assert.equal(b.call('state', {}, admin).ok, true);
 });
+
+test('the offline copy holds every file the page loads', () => {
+  const read = f => fs.readFileSync(path.join(__dirname, '../docs', f), 'utf8');
+  const shell = read('sw.js').match(/const SHELL = \[(.+)\]/)[1];
+  const files = [...read('index.html').matchAll(/(?:src|href)="([\w.-]+\.(?:js|css))"/g)].map(m => m[1]);
+  assert.ok(files.length > 5);
+  files.forEach(f => assert.ok(shell.includes(`'${f}'`), f));
+});
