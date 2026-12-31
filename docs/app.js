@@ -13,7 +13,8 @@ const store = {
 };
 let token = store.get('token');
 let data = null, done = {};
-const ui = { tab: '', month: '', day: '', person: '', push: 'off' };
+const ui = { tab: '', month: '', day: '', person: '', push: 'off', type: 'daily', search: '', show: 'all', filter: false };
+const prefs = { view: 'grid', sort: 'az', ...store.get('prefs') };
 
 /* ---------- Server ---------- */
 
@@ -30,7 +31,7 @@ async function api(action, args = {}) {
 function signedOut() {
   token = null; data = null;
   ['token', 'state'].forEach(k => localStorage.removeItem(k)); // the theme stays
-  Object.assign(ui, { tab: '', month: '', day: '', person: '' });
+  Object.assign(ui, { tab: '', month: '', day: '', person: '', type: 'daily', search: '', show: 'all', filter: false });
   $('#dialog').close();
   render();
 }
@@ -75,6 +76,12 @@ const ICONS = {
   settings: icon('<path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/>'),
   profile: icon('<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>'),
   back: icon('<path d="m14.5 5-7 7 7 7"/>'),
+  search: icon('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'),
+  filter: icon('<path d="M4 5h16l-6.2 7.4V19l-3.6-2v-4.6z"/>'),
+  plus: icon('<path d="M12 5v14M5 12h14"/>'),
+  edit: icon('<path d="m4 20 .9-4.1L16.2 4.6a1.9 1.9 0 0 1 2.7 0l.5.5a1.9 1.9 0 0 1 0 2.7L8.1 19.1zM14 6.8l3.2 3.2"/>'),
+  grid: icon('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>'),
+  list: icon('<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>'),
   next: icon('<path d="m9.5 5 7 7-7 7"/>'),
 };
 const empty = text => `<p class="empty">${text}</p>`;
@@ -207,28 +214,71 @@ function teamPage() {
     return `<button class="back" data-act="back">${ICONS.back}Team</button>${tracker(u.id, u.name)}`;
   }
   const month = data.today.slice(0, 7), users = activeUsers();
-  return `${pageHead('Team', monthName(month))}<section>
-    ${users.length ? `<ul class="rows">${users.map(u => {
+  return `${pageHead('Team', monthName(month))}
+    ${users.length ? `<div class="people">${users.map(u => {
       const tasks = tasksOf(u.id), s = Logic.score(tasks, done, month, data.today, data.settings);
       const today = tasks.filter(t => t.type === 'daily').map(t => statusOf(t, data.today)).filter(x => x === 'done' || x === 'pending');
       const count = today.filter(x => x === 'done').length;
-      return `<li><button class="row" data-act="person" data-id="${esc(u.id)}"><span>${esc(u.name)}
-        <small>${today.length ? `Today ${count} of ${today.length} done` : 'Nothing due today'}</small></span>
-        ${today.length ? `<span class="meter" aria-hidden="true"><i style="width:${count / today.length * 100}%"></i></span>` : ''}
-        <span class="num"><b>${percent(s.all)}</b><small class="${s.missed ? 'red' : ''}">${s.missed} missed</small></span>${ICONS.next}</button></li>`;
-    }).join('')}</ul>` : empty('No employees yet. Create their logins in Settings.')}</section>`;
+      return `<button class="card" data-act="person" data-id="${esc(u.id)}">
+        <span class="card-head">${ICONS.profile}<b>${esc(u.name)}</b>${ICONS.next}</span>
+        <span class="card-body"><span class="figures"><span><b>${percent(s.all)}</b> this month</span>
+          <span class="${s.missed ? 'red' : ''}">${s.missed} missed</span></span>
+          <span class="meter" aria-hidden="true"><i style="width:${today.length ? count / today.length * 100 : 0}%"></i></span>
+          <small>${today.length ? `Today ${count} of ${today.length} done` : 'Nothing due today'}</small></span></button>`;
+    }).join('')}</div>` : empty('No employees yet. Create their logins in Settings.')}`;
+}
+
+const SORTS = { az: 'Name (A-Z)', za: 'Name (Z-A)', most: 'Most tasks', pending: 'Most pending' };
+const openTasks = () => { const ids = new Set(activeUsers().map(u => u.id)); return data.tasks.filter(t => !t.end && ids.has(t.userId)); };
+
+function taskRow(t, user, sub) {
+  const period = Logic.periodOf(t.type, data.today), s = statusOf(t, period);
+  return `<li class="task s-${s}"><button class="check" data-act="tick" data-task="${esc(t.id)}" data-period="${period}"
+      aria-pressed="${s === 'done'}" aria-label="${esc(t.title)}, ${esc(user.name)}: ${STATES[s] || 'Not given'}" ${canTick(t, period) ? '' : 'disabled'}>
+      <span class="box" aria-hidden="true">${MARKS[s] || ''}</span></button>
+    <span class="name">${esc(t.title)}<small>${sub}${s === 'done' ? ', done' : s === 'off' ? ', leave' : ''}</small></span>
+    <button class="btn quiet" data-act="edit-task" data-id="${esc(t.id)}" aria-label="Edit ${esc(t.title)}, ${esc(user.name)}">${ICONS.edit}Edit</button></li>`;
+}
+
+// Everything below the period tabs. Redrawn alone while typing in the search box.
+function taskResults() {
+  const find = ui.search.trim().toLowerCase(), narrowed = find || ui.show !== 'all';
+  const isDone = t => statusOf(t, Logic.periodOf(t.type, data.today)) === 'done';
+  const all = openTasks().filter(t => t.type === ui.type);
+  const people = activeUsers().map(user => {
+    const mine = all.filter(t => t.userId === user.id);
+    return { user, pending: mine.filter(t => !isDone(t)).length, list: mine.filter(t =>
+      (user.name.toLowerCase().includes(find) || t.title.toLowerCase().includes(find)) &&
+      (ui.show === 'all' || isDone(t) === (ui.show === 'done'))) };
+  }).filter(p => p.list.length || !narrowed);
+  if (prefs.sort === 'za') people.reverse();
+  if (prefs.sort === 'most') people.sort((a, b) => b.list.length - a.list.length);
+  if (prefs.sort === 'pending') people.sort((a, b) => b.pending - a.pending);
+  const rows = people.flatMap(p => p.list.map(t => taskRow(t, p.user, esc(p.user.name))));
+  return `<div class="bar"><h2>${ICONS.team}People (${people.length})</h2>
+      <div class="segment" role="group" aria-label="View">${['grid', 'list'].map(v =>
+        `<button data-act="view" data-view="${v}" aria-pressed="${prefs.view === v}" aria-label="${v === 'grid' ? 'Cards' : 'List'}">${ICONS[v]}</button>`).join('')}</div>
+      <label class="sort"><span>Sort:</span><select name="sort">${Object.entries(SORTS).map(([k, v]) =>
+        `<option value="${k}" ${k === prefs.sort ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+    ${!people.length ? empty('No tasks match.')
+      : prefs.view === 'list' ? (rows.length ? `<ul class="rows">${rows.join('')}</ul>` : empty(`No ${ui.type} tasks given.`))
+      : `<div class="people">${people.map(({ user, list }) => `<section class="card">
+          <div class="card-head">${ICONS.profile}<h3>${esc(user.name)}</h3><span class="pill">${list.length} ${list.length === 1 ? 'task' : 'tasks'}</span></div>
+          ${list.length ? `<ul class="rows">${list.map(t => taskRow(t, user, NAMES[t.type])).join('')}</ul>` : `<p class="none">No ${ui.type} tasks</p>`}</section>`).join('')}</div>`}`;
 }
 
 function tasksPage() {
-  const users = activeUsers();
-  return `${pageHead('Tasks', '', users.length ? '<button class="btn main" data-act="new-task">Add task</button>' : '')}
-    ${users.length ? '' : empty('Create an employee login in Settings first.')}<div class="cards">
-    ${users.map(u => {
-      const list = tasksOf(u.id).filter(t => !t.end).sort((a, b) => TYPES.indexOf(a.type) - TYPES.indexOf(b.type));
-      return `<section>${title(esc(u.name), `${list.length} ${list.length === 1 ? 'task' : 'tasks'}`)}${list.length ? `<ul class="rows">${list.map(t =>
-        `<li class="row"><span>${esc(t.title)}<small>${NAMES[t.type]}</small></span>
-          <button class="btn quiet" data-act="edit-task" data-id="${esc(t.id)}" aria-label="Edit ${esc(t.title)}">Edit</button></li>`).join('')}</ul>` : empty('No tasks given.')}</section>`;
-    }).join('')}</div>`;
+  if (!activeUsers().length) return pageHead('Tasks') + empty('Create an employee login in Settings first.');
+  const all = openTasks();
+  return `${pageHead('Tasks', 'Manage and track all tasks by time period', `<div class="tools">
+      <label class="search">${ICONS.search}<input id="task-search" type="search" placeholder="Search tasks…" aria-label="Search tasks or people" value="${esc(ui.search)}" autocomplete="off"></label>
+      <button class="btn filter" data-act="filter" aria-expanded="${ui.filter}" aria-label="Filter">${ICONS.filter}${ui.show === 'all' ? '' : '<i></i>'}</button>
+      <button class="btn main" data-act="new-task">${ICONS.plus}Add task</button></div>`)}
+    ${ui.filter ? `<fieldset class="filters"><legend class="sr">Show</legend><div class="checks">${[['all', 'All'], ['pending', 'Not done'], ['done', 'Done']].map(([v, n]) =>
+      `<label><input type="radio" name="show" value="${v}" ${v === ui.show ? 'checked' : ''}>${n}</label>`).join('')}</div></fieldset>` : ''}
+    <div class="periods">${TYPES.map(type => { const n = all.filter(t => t.type === type).length;
+      return `<button data-act="type" data-type="${type}" aria-pressed="${type === ui.type}"><i>${ICONS.tracker}</i><span><b>${NAMES[type]}</b>${n} ${n === 1 ? 'task' : 'tasks'}</span></button>`; }).join('')}</div>
+    <div id="task-results">${taskResults()}</div>`;
 }
 
 function settingsPage() {
@@ -291,10 +341,18 @@ function render() {
   const page = { today: todayPage, tracker: () => tracker(data.me.id), team: teamPage, tasks: tasksPage, settings: settingsPage, profile: profilePage }[ui.tab];
   const focus = document.activeElement?.closest?.('#app [data-act]');
   const selector = focus && '[data-act]' + Object.entries(focus.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('');
+  const active = document.activeElement, caret = [active?.selectionStart, active?.selectionEnd];
+  const field = active?.id === 'task-search' ? '#task-search' : active?.name === 'sort' ? '[name=sort]'
+    : active?.name === 'show' ? '[name=show]:checked' : '';
   $('#app').innerHTML = `<div class="shell"><nav aria-label="Main">${BRAND}${Object.entries(tabs).map(([k, v]) =>
       `<button data-act="tab" data-tab="${k}" ${k === ui.tab ? 'aria-current="page"' : ''}>${ICONS[k]}<span>${v}</span></button>`).join('')}
-      <p class="me"><b>${esc(data.me.name)}</b>${longDate(data.today)}</p></nav>
-    <main>${page()}</main></div>`;
+      <p class="me">${ICONS.profile}<span><b>${esc(data.me.name)}</b>${longDate(data.today)}</span></p></nav>
+    <main class="${ui.tab === 'tasks' || (ui.tab === 'team' && !ui.person) ? 'wide' : ''}">${page()}</main></div>`;
+  if (field) {
+    const again = $(field);
+    again?.focus({ preventScroll: true });
+    if (again?.id === 'task-search') again.setSelectionRange(...caret);
+  }
   if (selector) $(selector)?.focus({ preventScroll: true });
 }
 
@@ -339,10 +397,14 @@ const ACTS = {
     finally { if (!--saving && stale && token) { stale = false; load().catch(() => {}); } }
   },
 
+  type(d) { ui.type = d.type; render(); },
+  view(d) { prefs.view = d.view; store.set('prefs', prefs); render(); },
+  filter() { ui.filter = !ui.filter; render(); },
+
   'new-task'() {
     openForm('Add task', 'addTask', `${input('Task name', 'title', 'maxlength="80" required')}
-      <fieldset><legend>Repeat</legend><div class="checks">${TYPES.map((t, i) =>
-        `<label><input type="radio" name="type" value="${t}" ${i ? '' : 'checked'}>${NAMES[t]}</label>`).join('')}</div></fieldset>
+      <fieldset><legend>Repeat</legend><div class="checks">${TYPES.map(t =>
+        `<label><input type="radio" name="type" value="${t}" ${t === ui.type ? 'checked' : ''}>${NAMES[t]}</label>`).join('')}</div></fieldset>
       <fieldset><legend>Give to</legend><div class="checks">${activeUsers().map(u =>
         `<label><input type="checkbox" name="userIds" value="${esc(u.id)}">${esc(u.name)}</label>`).join('')}</div></fieldset>`, 'Add task');
   },
@@ -431,7 +493,7 @@ async function submit(form) {
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
-  const quick = ['tick', 'tab', 'day', 'person', 'back', 'close'].includes(el.dataset.act);
+  const quick = ['tick', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter'].includes(el.dataset.act);
   if (!quick) el.disabled = true;
   try { await ACTS[el.dataset.act]({ ...el.dataset }); }
   catch (err) { toast(err.message); }
@@ -443,7 +505,17 @@ document.addEventListener('keydown', e => {
     e.target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   }
 });
-document.addEventListener('change', e => { if (e.target.name === 'theme') Theme.set(e.target.value); });
+document.addEventListener('change', e => {
+  const { name, value } = e.target;
+  if (name === 'theme') Theme.set(value);
+  if (name === 'sort') { prefs.sort = value; store.set('prefs', prefs); render(); }
+  if (name === 'show') { ui.show = value; render(); }
+});
+document.addEventListener('input', e => {
+  if (e.target.id !== 'task-search') return;
+  ui.search = e.target.value;
+  $('#task-results').innerHTML = taskResults();
+});
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const form = e.target, button = form.querySelector('.btn:not([type=button])'), error = form.querySelector('.error');
