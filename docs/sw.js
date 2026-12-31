@@ -3,22 +3,40 @@ importScripts('config.js');
 const CACHE = 'task-tracker';
 const SHELL = ['./', 'styles.css', 'config.js', 'theme.js', 'logic.js', 'app.js', 'hanken-grotesk.woff2', 'icons/192.png', 'manifest.webmanifest'];
 
+const fetchShell = () => Promise.all(SHELL.map(async path => {
+  const res = await fetch(path, { cache: 'no-cache' });
+  if (!res.ok) throw new Error(path);
+  return [path, res];
+}));
+
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
+  e.waitUntil(Promise.all([caches.open(CACHE), fetchShell()])
+    .then(([cache, files]) => Promise.all(files.map(([path, res]) => cache.put(path, res)))));
 });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
-// Newest files when online, saved files when offline. API calls are never cached.
+// Fetches every file and replaces the saved set only when one has changed, all
+// together, so an old page never runs with a new script.
+async function update() {
+  const cache = await caches.open(CACHE), files = await fetchShell();
+  const changed = await Promise.all(files.map(async ([path, res]) => {
+    const old = await cache.match(path);
+    if (!old) return true;
+    const [a, b] = (await Promise.all([old.arrayBuffer(), res.clone().arrayBuffer()])).map(x => new Uint8Array(x));
+    return a.length !== b.length || a.some((byte, i) => byte !== b[i]);
+  }));
+  if (!changed.includes(true)) return;
+  await Promise.all(files.map(([path, res]) => cache.put(path, res)));
+  (await self.clients.matchAll({ type: 'window' })).forEach(c => c.postMessage('updated'));
+}
+
+// The app opens from the saved files at once, then looks for a newer version.
+// API calls are never cached.
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
-  e.respondWith(fetch(e.request).then(res => {
-    if (res.ok) {
-      const copy = res.clone();
-      e.waitUntil(caches.open(CACHE).then(c => c.put(e.request, copy)));
-    }
-    return res;
-  }).catch(async () => (await caches.match(e.request, { ignoreSearch: true })) || Response.error()));
+  e.respondWith(caches.match(e.request, { ignoreSearch: true }).then(saved => saved || fetch(e.request)));
+  if (e.request.mode === 'navigate') e.waitUntil(update().catch(() => {}));
 });
 
 async function reminderText() {

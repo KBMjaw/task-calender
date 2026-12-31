@@ -158,6 +158,59 @@ test('employees get the time of their own ticks only', () => {
   assert.deepEqual(ok(b.call('state', {}, admin)).times, {});
 });
 
+test('saved copies never show old data', () => {
+  const { b, admin, priya, users, add, tick } = office();
+  const id = add('Open shop', 'daily');
+  const doneNow = () => ok(b.call('state', {}, priya)).done.length;
+  assert.equal(doneNow(), 0);
+  ok(tick(id, '2026-12-01'));
+  assert.equal(doneNow(), 1);
+  ok(tick(id, '2026-12-01', priya, false));
+  assert.equal(doneNow(), 0);
+  ok(b.call('renameTask', { taskId: id, title: 'New name' }, admin));
+  assert.equal(ok(b.call('state', {}, priya)).tasks[0].title, 'New name');
+  // Typed straight into the Google Sheet.
+  b.sheets.Tasks.data[1][2] = 'By hand';
+  b.context.onEdit({ range: { getSheet: () => ({ getName: () => 'Tasks' }) } });
+  assert.equal(ok(b.call('state', {}, priya)).tasks[0].title, 'By hand');
+  ok(b.call('setActive', { userId: users[0].id, active: false }, admin));
+  assert.equal(b.call('state', {}, priya).code, 'auth');
+});
+
+test('a row deleted by hand never shows another person\'s photo', () => {
+  const { b, priya, ravi } = office();
+  const photo = 'data:image/jpeg;base64,AAAA';
+  ok(b.call('changePhoto', { photo }, ravi));
+  ok(b.call('state', {}, priya));
+  Object.keys(b.cache).filter(k => k.startsWith('photo:')).forEach(k => delete b.cache[k]);
+  const rows = b.sheets.Users.data, at = rows.findIndex(r => r.includes('priya'));
+  rows.splice(at, 1);
+  assert.equal(ok(b.call('state', {}, priya)).me.photo, '');
+});
+
+test('works the same when the cache is empty or the data is too big for it', () => {
+  const { b, admin, priya, users, add, tick } = office();
+  const id = add('Open shop', 'daily');
+  ok(tick(id, '2026-12-01'));
+  const before = ok(b.call('state', {}, priya));
+  Object.keys(b.cache).forEach(k => delete b.cache[k]);
+  assert.deepEqual(ok(b.call('state', {}, priya)), before);
+  for (let i = 0; i < 950; i++) b.sheets.Tasks.data.push(['x' + i, users[1].id, 'Filler '.repeat(20), 'daily', '2026-12-01', '']);
+  b.context.onEdit({ range: { getSheet: () => ({ getName: () => 'Tasks' }) } });
+  assert.equal(ok(b.call('state', {}, admin)).tasks.length, 951);
+  assert.deepEqual(ok(b.call('state', {}, priya)), before);
+});
+
+test('saving can return the refreshed data in the same answer', () => {
+  const { b, admin, users } = office();
+  const login = b.call('login', { username: 'priya', password: 'secret1', withState: true });
+  assert.equal(login.state.me.username, 'priya');
+  assert.deepEqual(login.state, ok(b.call('state', {}, login.data.token)));
+  const added = b.call('addTask', { title: 'Open shop', type: 'daily', userIds: [users[0].id], withState: true }, admin);
+  assert.deepEqual(added.state.tasks.map(t => t.title), ['Open shop']);
+  assert.equal(b.call('login', { username: 'priya', password: 'no', withState: true }).state, undefined);
+});
+
 test('sheet formulas cannot be typed in; setup can be repeated', () => {
   const { b, admin, add } = office();
   add('=IMPORTXML("x")', 'daily');

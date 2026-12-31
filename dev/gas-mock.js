@@ -18,7 +18,7 @@ module.exports = function createBackend() {
         const range = {
           setNumberFormat: () => range,
           getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => data[r - 1 + i]?.[c - 1 + j] ?? '')),
-          setValues(v) { v.forEach((row, i) => { data[r - 1 + i] = row.slice(); }); return range; }
+          setValues(v) { v.forEach((row, i) => { const line = (data[r - 1 + i] ??= []); row.forEach((x, j) => { line[c - 1 + j] = x; }); }); return range; }
         };
         return range;
       }
@@ -32,7 +32,7 @@ module.exports = function createBackend() {
     Logger: { log: m => logs.push(m) },
     SpreadsheetApp: { getActiveSpreadsheet: () => book, flush() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = String(v); } }) },
-    CacheService: { getScriptCache: () => ({ get: k => cache[k] ?? null, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) },
+    CacheService: { getScriptCache: () => ({ get: k => cache[k] ?? null, getAll: ks => Object.fromEntries(ks.filter(k => k in cache).map(k => [k, cache[k]])), put: (k, v) => { if (String(v).length > 100000) throw new Error('Argument too large'); cache[k] = String(v); }, remove: k => { delete cache[k]; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
     ScriptApp: {
       getProjectTriggers: () => triggers.slice(), deleteTrigger: t => triggers.splice(triggers.indexOf(t), 1),
@@ -57,7 +57,7 @@ module.exports = function createBackend() {
   context.now_ = () => (clock ? new Date(clock) : new Date());
 
   return {
-    context, sheets, props, logs, errors, pushes, triggers,
+    context, sheets, props, cache, logs, errors, pushes, triggers,
     setNow: iso => { clock = iso; }, setPushStatus: c => { pushStatus = c; },
     post: body => JSON.parse(context.doPost({ postData: { contents: body } })),
     call(action, args = {}, token) { return this.post(JSON.stringify({ ...args, action, token })); }

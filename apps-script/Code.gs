@@ -33,6 +33,7 @@ function setup() {
     append_('Users', newUser_('Admin', 'admin', password, 'admin'));
     Logger.log('Setup OK. Login: admin   Password: ' + password + '   (change it in Profile)');
   }
+  publish_();
 }
 
 // Run if the admin password is lost.
@@ -40,13 +41,14 @@ function resetAdminPassword() {
   var admin = rows_('Users').filter(function (u) { return u.role === 'admin'; })[0];
   var password = randomToken_().slice(0, 10);
   setPassword_(admin, password);
+  publish_();
   Logger.log('Login: ' + admin.username + '   New password: ' + password);
 }
 
 /* ---------- Sheet access ---------- */
 
 var TABLES = {
-  Users: ['id', 'name', 'username', 'role', 'active', 'salt', 'hash', 'photo'],
+  Users: ['id', 'name', 'username', 'role', 'active', 'salt', 'hash'],
   Tasks: ['id', 'userId', 'title', 'type', 'start', 'end'],
   Settings: ['key', 'value'],
   Holidays: ['date', 'name'],
@@ -54,6 +56,10 @@ var TABLES = {
   Push: ['endpoint', 'userId']
 };
 var DONE_COLUMNS = ['taskId', 'period', 'userId', 'doneAt', 'by'];
+
+// Photos sit in the column after the Users table, so that reading the
+// employees never drags every picture along.
+var PHOTO_COLUMN = TABLES.Users.length + 1;
 
 function columns_(name) { return TABLES[name] || DONE_COLUMNS; }
 
@@ -73,11 +79,64 @@ function sheet_(name) {
   return sheet;
 }
 
-function rows_(name) {
+// Reading a sheet is slow, so rows are also kept in the script cache. Each
+// sheet has a version there: a write gives it a new one, which puts the old
+// copy out of reach. Only actions that list `reads` use these copies.
+var COPIES = {}, CHANGED = {}, COPY_SECONDS = 1200;
+
+function rows_(name) { return COPIES[name] || readSheet_(name); }
+
+function loadCopies_(names) {
+  var cache = CacheService.getScriptCache();
+  names = names.filter(function (n, i) { return names.indexOf(n) === i; });
+  var versions = cache.getAll(names.map(function (n) { return 'v:' + n; }));
+  var keys = names.map(function (n) {
+    var version = versions['v:' + n];
+    if (!version) cache.put('v:' + n, version = Utilities.getUuid(), 21600);
+    return 'd:' + n + ':' + version;
+  });
+  var copies = cache.getAll(keys);
+  names.forEach(function (name, i) {
+    var cols = ['_row'].concat(columns_(name));
+    if (copies[keys[i]]) {
+      COPIES[name] = JSON.parse(copies[keys[i]]).map(function (values) {
+        var row = {};
+        cols.forEach(function (c, j) { row[c] = values[j]; });
+        return row;
+      });
+      return;
+    }
+    COPIES[name] = readSheet_(name);
+    try {
+      cache.put(keys[i], JSON.stringify(COPIES[name].map(function (row) {
+        return cols.map(function (c) { return row[c]; });
+      })), COPY_SECONDS);
+    } catch (err) { /* over the 100 KB limit: read from the sheet each time */ }
+  });
+}
+function changed_(name) { delete COPIES[name]; CHANGED[name] = true; }
+// Call after every write, once it has reached the sheet.
+function publish_() {
+  var names = Object.keys(CHANGED);
+  if (!names.length) return;
+  SpreadsheetApp.flush();
+  var cache = CacheService.getScriptCache();
+  names.forEach(function (n) { cache.put('v:' + n, Utilities.getUuid(), 21600); });
+  CHANGED = {};
+}
+// Google runs this when someone edits the sheet by hand.
+function onEdit(e) {
+  if (!e || !e.range) return;
+  changed_(e.range.getSheet().getName());
+  publish_();
+}
+
+function readSheet_(name) {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
-  if (!sheet || sheet.getLastRow() < 2) return [];
+  var last = sheet ? sheet.getLastRow() : 0;
+  if (last < 2) return [];
   var cols = columns_(name);
-  return sheet.getRange(2, 1, sheet.getLastRow() - 1, cols.length).getValues()
+  return sheet.getRange(2, 1, last - 1, cols.length).getValues()
     .map(function (values, i) {
       var row = { _row: i + 2 };
       cols.forEach(function (c, j) {
@@ -91,6 +150,7 @@ function rows_(name) {
 }
 
 function write_(sheet, rowNumber, name, row) {
+  changed_(name);
   var cols = columns_(name);
   sheet.getRange(rowNumber, 1, 1, cols.length).setNumberFormat('@')
     .setValues([cols.map(function (c) { return row[c] === undefined ? '' : String(row[c]); })]);
@@ -105,7 +165,10 @@ function update_(name, row) { write_(sheet_(name), row._row, name, row); }
 
 function remove_(name, test) {
   var sheet = sheet_(name);
-  rows_(name).filter(test).reverse().forEach(function (row) { sheet.deleteRow(row._row); });
+  readSheet_(name).filter(test).reverse().forEach(function (row) {
+    changed_(name);
+    sheet.deleteRow(row._row);
+  });
 }
 
 /* ---------- Helpers ---------- */
@@ -189,13 +252,16 @@ function newSession_(user) {
 function doGet() { return json_({ ok: true, app: 'Task Tracker' }); }
 
 function doPost(e) {
+  COPIES = {};
+  CHANGED = {};
   try {
-    var req = JSON.parse(e.postData.contents);
+    var req = JSON.parse(e.postData.contents), user = null;
     var name = String(req.action);
     if (!Object.prototype.hasOwnProperty.call(ACTIONS, name)) fail_('Unknown action');
     var action = ACTIONS[name];
     var run = function () {
-      var user = action.access === 'public' ? null : authenticate_(req.token);
+      if (action.reads) loadCopies_(action.reads(req));
+      if (action.access !== 'public') user = authenticate_(req.token);
       if (action.access === 'admin' && user.role !== 'admin') fail_('Admin only');
       return action.run(req, user);
     };
@@ -204,9 +270,17 @@ function doPost(e) {
     if (!lock.tryLock(20000)) fail_('Busy, please try again');
     try {
       var data = run();
-      SpreadsheetApp.flush();
-      return json_({ ok: true, data: data });
-    } finally { lock.releaseLock(); }
+    } finally {
+      publish_();
+      lock.releaseLock();
+    }
+    var answer = { ok: true, data: data };
+    // Saves the app a second request for the refreshed data.
+    if (req.withState && (user || req.me)) {
+      loadCopies_(ACTIONS.state.reads(req));
+      answer.state = ACTIONS.state.run(req, user || req.me);
+    }
+    return json_(answer);
   } catch (err) {
     if (!err.expected) console.error(err.stack || err);
     return json_({
@@ -250,6 +324,20 @@ function currentSheets_(today) {
   return names.concat('Done ' + today.slice(0, 7));
 }
 
+var BASE_READS = ['Sessions', 'Users', 'Tasks', 'Settings', 'Holidays'];
+
+function photo_(user) {
+  var cache = CacheService.getScriptCache(), photo = cache.get('photo:' + user.id);
+  if (photo === null) {
+    // The row may have moved if someone deleted a row in the sheet by hand.
+    var row = sheet_('Users').getRange(user._row, 1, 1, PHOTO_COLUMN).getValues()[0];
+    if (String(row[0]) !== user.id) return '';
+    photo = String(row[PHOTO_COLUMN - 1]);
+    cache.put('photo:' + user.id, photo || 'none', 21600);
+  }
+  return photo === 'none' ? '' : photo;
+}
+
 var ACTIONS = {
   login: { access: 'public', writes: true, run: function (req) {
     var username = String(req.username || '').trim().toLowerCase().slice(0, 40);
@@ -263,6 +351,7 @@ var ACTIONS = {
       fail_('Wrong username or password');
     }
     cache.remove(slot);
+    req.me = user;
     return { token: newSession_(user) };
   } },
 
@@ -272,7 +361,10 @@ var ACTIONS = {
     if (req.endpoint) remove_('Push', function (p) { return p.endpoint === req.endpoint; });
   } },
 
-  state: { access: 'user', run: function (req, me) {
+  state: { access: 'user', reads: function (req) {
+    var month = Logic.isMonth(String(req.month)) ? ['Done ' + req.month] : [];
+    return BASE_READS.concat(currentSheets_(today_()), month);
+  }, run: function (req, me) {
     var today = today_();
     var month = Logic.isMonth(String(req.month)) ? req.month : today.slice(0, 7);
     var admin = me.role === 'admin';
@@ -285,7 +377,7 @@ var ACTIONS = {
     }
     return {
       today: today, month: month,
-      me: { id: me.id, name: me.name, username: me.username, role: me.role, photo: me.photo },
+      me: { id: me.id, name: me.name, username: me.username, role: me.role, photo: photo_(me) },
       settings: settings_(),
       users: !admin ? [] : rows_('Users')
         .filter(function (u) { return u.role === 'employee'; })
@@ -301,7 +393,7 @@ var ACTIONS = {
     };
   } },
 
-  tick: { access: 'user', writes: true, run: function (req, me) {
+  tick: { access: 'user', writes: true, reads: function () { return BASE_READS; }, run: function (req, me) {
     var admin = me.role === 'admin';
     var task = find_('Tasks', req.taskId, 'Task');
     if (!admin && task.userId !== me.id) fail_('Task not found');
@@ -328,10 +420,10 @@ var ACTIONS = {
     var photo = String(req.photo || '');
     if (photo && !/^data:image\/jpeg;base64,[A-Za-z0-9+\/]+=*$/.test(photo)) fail_('Choose a photo');
     if (photo.length > 40000) fail_('This photo is too large');
-    // Sheets made before photos existed have no heading for this column.
-    sheet_('Users').getRange(1, 1, 1, TABLES.Users.length).setValues([TABLES.Users]);
-    me.photo = photo;
-    update_('Users', me);
+    var sheet = sheet_('Users');
+    sheet.getRange(1, PHOTO_COLUMN, 1, 1).setValues([['photo']]);
+    sheet.getRange(me._row, PHOTO_COLUMN, 1, 1).setNumberFormat('@').setValues([[photo]]);
+    CacheService.getScriptCache().put('photo:' + me.id, photo || 'none', 21600);
   } },
 
   changePassword: { access: 'user', writes: true, run: function (req, me) {
@@ -481,7 +573,7 @@ function sendReminders() {
     var time = now_().getTime();
     remove_('Push', function (p) { return gone[p.endpoint]; });
     remove_('Sessions', function (s) { return Number(s.expires) < time; });
-    SpreadsheetApp.flush();
+    publish_();
   } finally { lock.releaseLock(); }
 }
 

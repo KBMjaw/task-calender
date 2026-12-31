@@ -18,18 +18,19 @@ const prefs = { view: 'grid', sort: 'az', ...store.get('prefs') };
 
 /* ---------- Server ---------- */
 
-async function api(action, args = {}) {
+async function api(action, args) { return (await request(action, args)).data; }
+async function request(action, args = {}) {
   let res;
   try {
     // A plain string body keeps this a "simple" request, which Apps Script needs.
     res = await (await fetch(API_URL, { method: 'POST', body: JSON.stringify({ ...args, action, token }) })).json();
   } catch { throw new Error('No connection. Check your internet and try again.'); }
-  if (res.ok) return res.data;
+  if (res.ok) return res;
   if (res.code === 'auth' && token) signedOut();
   throw new Error(res.error === 'Unknown action' ? 'The Apps Script code is old. Ask your admin to update it.' : res.error);
 }
 function signedOut() {
-  token = null; data = null;
+  token = null; data = null; months = {};
   ['token', 'state'].forEach(k => localStorage.removeItem(k)); // the theme stays
   Object.assign(ui, { tab: '', month: '', day: '', person: '', type: 'daily', search: '', show: 'all', filter: false, section: 'account' });
   $('#dialog').close();
@@ -39,14 +40,26 @@ function useData(d) {
   data = d;
   done = Object.fromEntries(d.done.map(k => [k, true]));
   ui.month = d.month;
+  months[d.month] = d;
   if (!ui.tab) ui.tab = isAdmin() ? 'team' : 'today';
   if (!ui.day.startsWith(d.month)) ui.day = d.today.startsWith(d.month) ? d.today : d.month + '-01';
 }
 let loadId = 0, loadedAt = 0, saving = 0, stale = false, tickQueue = Promise.resolve();
+let months = {}; // months already seen, so going back to one is instant
 async function load(month = ui.month) {
   const id = ++loadId, user = token;
   const d = await api('state', { month });
+  if (user === token) accept(d, id);
+}
+// Saves something and shows the refreshed data that comes back with it.
+async function change(action, args) {
+  const id = ++loadId, user = token;
+  const res = await request(action, { ...args, withState: true, month: ui.month });
   if (user !== token) return;
+  months = {};
+  if (res.state) accept(res.state, id); else await load(); // older Apps Script code
+}
+function accept(d, id) {
   // An answer older than a newer request or tick is dropped; ticks reload after.
   if (id !== loadId) { stale = saving > 0; return; }
   loadedAt = Date.now();
@@ -420,9 +433,8 @@ async function savePhoto(file) {
   pen.fillStyle = '#fff';
   pen.fillRect(0, 0, 192, 192);
   pen.drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, 192, 192);
-  await api('changePhoto', { photo: canvas.toDataURL('image/jpeg', .8) });
+  await change('changePhoto', { photo: canvas.toDataURL('image/jpeg', .8) });
   toast('Photo saved');
-  await load();
 }
 
 const BRAND = '<p class="brand"><img src="icons/192.png" alt="" width="32" height="32">Task Tracker</p>';
@@ -479,18 +491,24 @@ function toast(text) {
 
 /* ---------- Actions ---------- */
 
+function showMonth(month) {
+  if (months[month]) { useData(months[month]); render(); }
+  return load(month);
+}
+const thisMonth = () => { if (ui.month !== data.today.slice(0, 7)) return showMonth(data.today.slice(0, 7)); };
+
 const ACTS = {
-  tab(d) { ui.tab = d.tab; ui.person = ''; render(); scrollTo(0, 0); if (ui.month !== data.today.slice(0, 7)) return load(''); },
+  tab(d) { ui.tab = d.tab; ui.person = ''; render(); scrollTo(0, 0); return thisMonth(); },
   day(d) { ui.day = d.day; render(); },
-  month(d) { return load(Logic.addMonths(ui.month, Number(d.step))); },
+  month(d) { return showMonth(Logic.addMonths(ui.month, Number(d.step))); },
   person(d) { ui.person = d.id; render(); scrollTo(0, 0); },
-  back() { ui.person = ''; render(); if (ui.month !== data.today.slice(0, 7)) return load(''); },
+  back() { ui.person = ''; render(); return thisMonth(); },
   close() { $('#dialog').close(); },
 
   async tick(d) {
     const key = Logic.key(d.task, d.period), next = !done[key];
     const stamp = next ? `${data.today} ${new Date().toTimeString().slice(0, 5)}` : data.times?.[key] || '';
-    const apply = on => { if (on) done[key] = true; else delete done[key]; data.done = Object.keys(done); (data.times ??= {})[key] = on ? stamp : ''; store.set('state', data); render(); };
+    const apply = on => { if (on) done[key] = true; else delete done[key]; data.done = Object.keys(done); (data.times ??= {})[key] = on ? stamp : ''; months = { [data.month]: data }; store.set('state', data); render(); };
     (ui.ticked ??= new Set()).add(key); // keeps an overdue row visible so it can be undone
     loadId++; saving++;
     apply(next);
@@ -532,7 +550,7 @@ const ACTS = {
       '<p class="hint">Stopping a task keeps its past marks.</p>', 'Save',
       `<button type="button" class="btn red" data-act="stop-task" data-id="${esc(t.id)}">Stop task</button>`);
   },
-  async 'stop-task'(d) { await api('stopTask', { taskId: d.id }); $('#dialog').close(); toast('Task stopped'); await load(); },
+  async 'stop-task'(d) { await change('stopTask', { taskId: d.id }); $('#dialog').close(); toast('Task stopped'); },
 
   'new-user'() {
     openForm('Create login', 'createUser', input('Name', 'name', 'maxlength="60" required autocomplete="off"') +
@@ -549,14 +567,14 @@ const ACTS = {
       `<button type="button" class="btn ${u.active ? 'red' : ''}" data-act="set-active" data-id="${esc(u.id)}" data-on="${u.active ? '' : '1'}">${u.active ? 'Turn login off' : 'Turn login on'}</button>`);
   },
   async 'set-active'(d) {
-    await api('setActive', { userId: d.id, active: !!d.on });
-    $('#dialog').close(); toast(d.on ? 'Login is on' : 'Login is off'); await load();
+    await change('setActive', { userId: d.id, active: !!d.on });
+    $('#dialog').close(); toast(d.on ? 'Login is on' : 'Login is off');
   },
   'edit-name'() {
     openForm('Edit profile', 'changeName', input('Name', 'name', `maxlength="60" required autocomplete="name" value="${esc(data.me.name)}"`), 'Save',
       data.me.photo ? '<button type="button" class="btn red" data-act="remove-photo">Remove photo</button>' : '');
   },
-  async 'remove-photo'() { await api('changePhoto', { photo: '' }); $('#dialog').close(); toast('Photo removed'); await load(); },
+  async 'remove-photo'() { await change('changePhoto', { photo: '' }); $('#dialog').close(); toast('Photo removed'); },
   'edit-password'() {
     openForm('Change password', 'changePassword', `<input type="text" name="username" value="${esc(data.me.username)}" autocomplete="username" hidden>` +
       input('Current password', 'current', 'type="password" autocomplete="current-password" required') +
@@ -566,7 +584,7 @@ const ACTS = {
   'new-holiday'() {
     openForm('Add holiday', 'addHoliday', input('Date', 'date', 'type="date" required') + input('Name', 'name', 'maxlength="40" required placeholder="Pongal"'), 'Add holiday');
   },
-  async 'remove-holiday'(d) { await api('removeHoliday', { date: d.date }); await load(); },
+  async 'remove-holiday'(d) { await change('removeHoliday', { date: d.date }); },
 
   async 'push-on'() {
     if (await Notification.requestPermission() !== 'granted') { await checkPush(); return; }
@@ -600,12 +618,16 @@ const SAVED = { addTask: 'Task added', renameTask: 'Task saved', createUser: 'Lo
 async function submit(form) {
   const action = form.dataset.form, f = new FormData(form), args = Object.fromEntries(f);
   for (const many of ['userIds', 'weeklyOff']) if (form.querySelector(`[name=${many}]`)) args[many] = f.getAll(many);
-  const result = await api(action, args);
-  if (action === 'login') { token = result.token; store.set('token', token); render(); await load(''); return checkPush(); }
-  if (action === 'changePassword') { token = result.token; store.set('token', token); }
+  if (action === 'login') {
+    const res = await request(action, { ...args, withState: true });
+    token = res.data.token; store.set('token', token);
+    if (res.state) accept(res.state, ++loadId); else { render(); await load(''); }
+    return checkPush();
+  }
+  if (action === 'changePassword') { token = (await api(action, args)).token; store.set('token', token); }
+  else await change(action, args);
   $('#dialog').close();
   toast(SAVED[action]);
-  await load();
 }
 
 document.addEventListener('click', async e => {
@@ -665,7 +687,15 @@ async function checkPush() {
   if (data && ui.tab === 'profile') render();
 }
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // A new version was saved in the background: switch now if nothing is in progress.
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data !== 'updated') return;
+    if (saving || $('#dialog').open || document.activeElement?.matches('input, select, textarea')) toast('New version ready. Reopen the app to use it.');
+    else location.reload();
+  });
+}
 if (token) {
   const saved = store.get('state');
   if (saved) useData(saved);
