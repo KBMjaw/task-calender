@@ -44,7 +44,7 @@ function resetAdminPassword() {
 /* ---------- Sheet access ---------- */
 
 var TABLES = {
-  Users: ['id', 'name', 'username', 'role', 'active', 'salt', 'hash'],
+  Users: ['id', 'name', 'username', 'role', 'active', 'salt', 'hash', 'photo'],
   Tasks: ['id', 'userId', 'title', 'type', 'start', 'end'],
   Settings: ['key', 'value'],
   Holidays: ['date', 'name'],
@@ -280,7 +280,7 @@ var ACTIONS = {
     var done = doneMap_(currentSheets_(today).concat('Done ' + month));
     return {
       today: today, month: month,
-      me: { id: me.id, name: me.name, username: me.username, role: me.role },
+      me: { id: me.id, name: me.name, username: me.username, role: me.role, photo: me.photo },
       settings: settings_(),
       users: !admin ? [] : rows_('Users')
         .filter(function (u) { return u.role === 'employee'; })
@@ -314,6 +314,17 @@ var ACTIONS = {
 
   changeName: { access: 'user', writes: true, run: function (req, me) {
     me.name = text_(req.name, 'Name', 60);
+    update_('Users', me);
+  } },
+
+  // A small picture, kept as text in the Users sheet. Empty removes it.
+  changePhoto: { access: 'user', writes: true, run: function (req, me) {
+    var photo = String(req.photo || '');
+    if (photo && !/^data:image\/jpeg;base64,[A-Za-z0-9+\/]+=*$/.test(photo)) fail_('Choose a photo');
+    if (photo.length > 40000) fail_('This photo is too large');
+    // Sheets made before photos existed have no heading for this column.
+    sheet_('Users').getRange(1, 1, 1, TABLES.Users.length).setValues([TABLES.Users]);
+    me.photo = photo;
     update_('Users', me);
   } },
 

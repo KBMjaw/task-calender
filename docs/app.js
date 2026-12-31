@@ -13,7 +13,7 @@ const store = {
 };
 let token = store.get('token');
 let data = null, done = {};
-const ui = { tab: '', month: '', day: '', person: '', push: 'off', type: 'daily', search: '', show: 'all', filter: false };
+const ui = { tab: '', month: '', day: '', person: '', push: 'off', type: 'daily', search: '', show: 'all', filter: false, section: 'account' };
 const prefs = { view: 'grid', sort: 'az', ...store.get('prefs') };
 
 /* ---------- Server ---------- */
@@ -26,12 +26,12 @@ async function api(action, args = {}) {
   } catch { throw new Error('No connection. Check your internet and try again.'); }
   if (res.ok) return res.data;
   if (res.code === 'auth' && token) signedOut();
-  throw new Error(res.error);
+  throw new Error(res.error === 'Unknown action' ? 'The Apps Script code is old. Ask your admin to update it.' : res.error);
 }
 function signedOut() {
   token = null; data = null;
   ['token', 'state'].forEach(k => localStorage.removeItem(k)); // the theme stays
-  Object.assign(ui, { tab: '', month: '', day: '', person: '', type: 'daily', search: '', show: 'all', filter: false });
+  Object.assign(ui, { tab: '', month: '', day: '', person: '', type: 'daily', search: '', show: 'all', filter: false, section: 'account' });
   $('#dialog').close();
   render();
 }
@@ -67,6 +67,7 @@ const canTick = (t, p) => Logic.canTick(t, p, data.today, data.settings, isAdmin
 const percent = ([a, b]) => (b ? Math.round(a / b * 100) + '%' : '–');
 const title = (text, side = '') => `<div class="title"><h2>${text}</h2><span>${side}</span></div>`;
 const pageHead = (text, sub = '', side = '') => `<header class="page-head"><div><h1>${text}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${side}</header>`;
+const panelHead = (icon, text, sub, button = '') => `<header class="panel-head"><i>${icon}</i><div><h2>${text}</h2><p>${sub}</p></div>${button}</header>`;
 const icon = path => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
 const ICONS = {
   today: icon('<circle cx="12" cy="12" r="9"/><path d="m8 12.3 2.8 2.7L16 9.5"/>'),
@@ -77,6 +78,14 @@ const ICONS = {
     const a = Math.PI / 4 * Math.floor(i / 4) + [-.27, -.17, .17, .27][i % 4], r = i % 4 % 3 ? 9.6 : 7.1;
     return `${(12 + r * Math.sin(a)).toFixed(2)} ${(12 - r * Math.cos(a)).toFixed(2)}`;
   }).join('L')}Z"/><circle cx="12" cy="12" r="3"/>`),
+  sliders: icon('<path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/>'),
+  palette: icon('<path d="M12 3a9 9 0 1 0 0 18c1.6 0 2.2-1.1 1.8-2.3-.5-1.5.4-2.7 2-2.7H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10z"/><path d="M7.500 11h.01M10 7h.01M15 7.200h.01M17.500 11h.01" stroke-width="2.600"/>'),
+  sun: icon('<circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/>'),
+  moon: icon('<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500z"/>'),
+  screen: icon('<rect x="3" y="4.500" width="18" height="12" rx="2"/><path d="M12 16.500V20M8.500 20h7"/>'),
+  camera: icon('<path d="M4 8h3.500L9 5.500h6L16.500 8H20v11H4z"/><circle cx="12" cy="13" r="3.200"/>'),
+  shield: icon('<path d="M12 3l7.500 2.800V11c0 4.800-3 8.300-7.500 10-4.500-1.700-7.500-5.200-7.500-10V5.800zM9 11.800l2.200 2.200 4-4"/>'),
+  logout: icon('<path d="M10 4H5v16h5M9.500 12H20M16 8l4 4-4 4"/>'),
   bell: icon('<path d="M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10M10 20a2.2 2.2 0 0 0 4 0"/>'),
   info: icon('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
   check: icon('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
@@ -236,6 +245,7 @@ function teamPage() {
 }
 
 const SORTS = { az: 'Name (A-Z)', za: 'Name (Z-A)', most: 'Most tasks', pending: 'Most pending' };
+const sortOptions = () => Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === prefs.sort ? 'selected' : ''}>${v}</option>`).join('');
 const openTasks = () => { const ids = new Set(activeUsers().map(u => u.id)); return data.tasks.filter(t => !t.end && ids.has(t.userId)); };
 
 function taskRow(t, user, sub) {
@@ -265,8 +275,7 @@ function taskResults() {
   return `<div class="bar"><h2>${ICONS.team}People (${people.length})</h2>
       <div class="segment" role="group" aria-label="View">${['grid', 'list'].map(v =>
         `<button data-act="view" data-view="${v}" aria-pressed="${prefs.view === v}" aria-label="${v === 'grid' ? 'Cards' : 'List'}">${ICONS[v]}</button>`).join('')}</div>
-      <label class="sort"><span>Sort:</span><select name="sort">${Object.entries(SORTS).map(([k, v]) =>
-        `<option value="${k}" ${k === prefs.sort ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+      <label class="sort"><span>Sort:</span><select name="sort">${sortOptions()}</select></label></div>
     ${!people.length ? empty('No tasks match.')
       : prefs.view === 'list' ? (rows.length ? `<ul class="rows">${rows.join('')}</ul>` : empty(`No ${ui.type} tasks given.`))
       : `<div class="people">${people.map(({ user, list }) => `<section class="card">
@@ -292,16 +301,15 @@ function settingsPage() {
   const s = data.settings, users = data.users.slice().sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
   const holidays = Object.keys(s.holidays).sort().filter(d => d >= data.today.slice(0, 4));
   const hour = h => `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
-  const head = (icon, text, sub, button = '') => `<header class="panel-head"><i>${icon}</i><div><h2>${text}</h2><p>${sub}</p></div>${button}</header>`;
   return `<div class="gear" aria-hidden="true">${ICONS.settings}</div>
     <p class="crumb" aria-hidden="true">${ICONS.team}Settings</p>${pageHead('Settings', 'Manage team, schedule and holidays')}
     <div class="settings"><section class="panel">
-      ${head(ICONS.team, `Employees (${users.length})`, 'Manage team members and their access', `<button class="btn soft" data-act="new-user">${ICONS.plus}Create login</button>`)}
+      ${panelHead(ICONS.team, `Employees (${users.length})`, 'Manage team members and their access', `<button class="btn soft" data-act="new-user">${ICONS.plus}Create login</button>`)}
       ${users.length ? `<ul class="items">${users.map((u, i) => `<li class="${u.active ? '' : 'inactive'}"><i class="avatar a${i % 3}" aria-hidden="true">${esc([...u.name][0].toUpperCase())}</i>
         <span>${esc(u.name)}<small>${esc(u.username)}${u.active ? '' : ', login off'}</small></span>
         <button class="icon-btn edged" data-act="edit-user" data-id="${esc(u.id)}" aria-label="Edit ${esc(u.name)}" title="Edit">${ICONS.edit}</button></li>`).join('')}</ul>` : empty('No employees yet.')}</section>
     <div><section class="panel">
-      ${head(ICONS.tracker, 'Working days', 'Set weekly leave and reminder time')}
+      ${panelHead(ICONS.tracker, 'Working days', 'Set weekly leave and reminder time')}
       <form data-form="saveSettings"><fieldset><legend>Weekly leave</legend><div class="checks days">${DAYS.map((d, i) =>
         `<label><input type="checkbox" name="weeklyOff" value="${i}" ${s.weeklyOff.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div></fieldset>
         <label class="field"><span class="with-icon">${ICONS.bell}Send reminder at</span><select name="reminderHour">${Array.from({ length: 24 }, (_, h) =>
@@ -309,7 +317,7 @@ function settingsPage() {
         <p class="hint with-icon">${ICONS.info}Changing weekly leave also changes how past days are counted.</p>
         <p class="error" role="alert"></p><button class="btn main">${ICONS.check}Save changes</button></form></section>
     <section class="panel">
-      ${head(ICONS.tracker, 'Holidays', 'Manage company holidays', `<button class="btn soft" data-act="new-holiday">${ICONS.plus}Add holiday</button>`)}
+      ${panelHead(ICONS.tracker, 'Holidays', 'Manage company holidays', `<button class="btn soft" data-act="new-holiday">${ICONS.plus}Add holiday</button>`)}
       ${holidays.length ? `<ul class="items">${holidays.map(d => `<li><i class="avatar a0" aria-hidden="true">${ICONS.tracker}</i>
         <span>${esc(s.holidays[d])}<small>${show(d, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</small></span>
         <button class="icon-btn danger" data-act="remove-holiday" data-date="${d}" aria-label="Remove ${esc(s.holidays[d])}" title="Remove">${ICONS.trash}</button></li>`).join('')}</ul>` : empty('No holidays added.')}</section></div></div>`;
@@ -325,16 +333,45 @@ function profilePage() {
     none: '<p class="hint">Reminders need the installed app. On iPhone: open in Safari, tap Share, then Add to Home Screen, and open it from there.</p>',
   }[ui.push];
   const theme = Theme.get();
-  return `${pageHead('Profile')}<div class="slim">
-    <section>${title('Account')}<ul class="rows">
-      <li class="row"><span>${esc(data.me.name)}<small>Name</small></span><button class="btn quiet" data-act="edit-name">Change<span class="sr"> name</span></button></li>
-      <li class="row"><span>${esc(data.me.username)}<small>Username</small></span></li>
-      <li class="row"><span>Password<small>At least 6 characters</small></span><button class="btn quiet" data-act="edit-password">Change<span class="sr"> password</span></button></li></ul></section>
-    <section>${title('Appearance')}<div class="checks theme" role="radiogroup" aria-label="Appearance">${[['light', 'Light'], ['dark', 'Dark'], ['system', 'Auto']].map(([v, n]) =>
-      `<label><input type="radio" name="theme" value="${v}" ${v === theme ? 'checked' : ''}>${n}</label>`).join('')}</div>
-      <p class="hint">Auto follows your phone or computer.</p></section>
-    ${isAdmin() ? '' : `<section>${title('Reminders')}<div class="panel">${push}</div></section>`}
-    <button class="btn" data-act="logout">Log out</button></div>`;
+  const item = (label, value, act = '') => `<li><span><b>${label}</b>${value}</span>${act ? `<button class="btn quiet" data-act="${act}">Change<span class="sr"> ${label.toLowerCase()}</span></button>` : ''}</li>`;
+  const radios = (name, list, now) => list.map(([v, n, pic]) =>
+    `<label><input type="radio" name="${name}" value="${v}" ${v === now ? 'checked' : ''}>${ICONS[pic]}${n}</label>`).join('');
+  const account = `<section class="panel">${panelHead(ICONS.profile, 'Account details', 'Your basic account information')}
+    <ul class="items details">${item('Name', esc(data.me.name), 'edit-name')}${item('Username', esc(data.me.username))}${item('Password', '<span aria-hidden="true">••••••••</span>', 'edit-password')}</ul></section>`;
+  const appearance = `<section class="panel">${panelHead(ICONS.palette, 'Appearance', 'Choose a theme')}
+    <div class="checks choice" role="radiogroup" aria-label="Theme">${radios('theme', [['light', 'Light', 'sun'], ['dark', 'Dark', 'moon'], ['system', 'Auto', 'screen']], theme)}</div>
+    <p class="hint">Auto follows your phone or computer.</p></section>`;
+  const preferences = isAdmin() ? `<section class="panel">${panelHead(ICONS.tasks, 'Tasks page', 'How the Tasks page opens on this device')}
+      <fieldset><legend>View</legend><div class="checks choice two">${radios('view', [['grid', 'Cards', 'grid'], ['list', 'List', 'list']], prefs.view)}</div></fieldset>
+      <label class="field">Sort people by<select name="sort">${sortOptions()}</select></label></section>`
+    : `<section class="panel">${panelHead(ICONS.bell, 'Reminders', 'A message when tasks are still pending')}${push}</section>`;
+  const tabs = { account: ['Account', ICONS.profile, account + appearance], appearance: ['Appearance', ICONS.palette, appearance], preferences: ['Preferences', ICONS.sliders, preferences] };
+  return `${pageHead('Profile', 'Manage your account, appearance and preferences')}
+    <section class="banner"><svg class="waves" viewBox="0 0 800 160" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 160C90 130 150 85 215 92S300 125 370 95 480 25 540 34 620 95 680 85 760 66 800 72V160Z"/><path d="M110 160C200 130 270 105 330 116S430 150 500 142 610 105 680 120 770 145 800 150V160Z"/></svg>
+      <div class="photo">${face()}<label title="Change photo">${ICONS.camera}<input type="file" id="photo-input" accept="image/*" aria-label="Change photo"></label></div>
+      <div class="who"><h2>${esc(data.me.name)}</h2><p>${esc(data.me.username)}</p><span class="role">${isAdmin() ? ICONS.shield : ICONS.profile}${isAdmin() ? 'Administrator' : 'Employee'}</span></div>
+      <button class="btn" data-act="edit-name">${ICONS.edit}Edit profile</button></section>
+    <div class="tabs" role="group" aria-label="Profile sections">${Object.entries(tabs).map(([k, [n, pic]]) =>
+      `<button data-act="section" data-section="${k}" aria-pressed="${k === ui.section}">${pic}${n}</button>`).join('')}</div>
+    <div class="profile-cols">${tabs[ui.section][2]}</div>
+    <button class="btn logout" data-act="logout">${ICONS.logout}Log out</button>`;
+}
+const face = () => data.me.photo ? `<img src="${esc(data.me.photo)}" alt="">` : ICONS.profile;
+
+// Crops to a small square, so it fits in one cell of the sheet.
+async function savePhoto(file) {
+  let picture;
+  try { picture = await createImageBitmap(file); } catch { throw new Error('This photo could not be opened. Try a JPG or PNG.'); }
+  const side = Math.min(picture.width, picture.height), canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 192;
+  const pen = canvas.getContext('2d');
+  pen.fillStyle = '#fff';
+  pen.fillRect(0, 0, 192, 192);
+  pen.drawImage(picture, (picture.width - side) / 2, (picture.height - side) / 2, side, side, 0, 0, 192, 192);
+  await api('changePhoto', { photo: canvas.toDataURL('image/jpeg', .8) });
+  toast('Photo saved');
+  await load();
 }
 
 const BRAND = '<p class="brand"><img src="icons/192.png" alt="" width="32" height="32">Task Tracker</p>';
@@ -351,7 +388,7 @@ function loginPage() {
 function render() {
   if (!token) { $('#app').innerHTML = loginPage(); return; }
   if (!data) { $('#app').innerHTML = `<main class="login">${BRAND}<p class="empty busy">Loading your tasks…</p></main>`; return; }
-  const tabs = isAdmin() ? { team: 'Team', tasks: 'Tasks', settings: 'Settings', profile: 'Profile' }
+  const tabs = isAdmin() ? { team: 'Team', tasks: 'Tasks', profile: 'Profile', settings: 'Settings' }
     : { today: 'Today', tracker: 'Tracker', profile: 'Profile' };
   const page = { today: todayPage, tracker: () => tracker(data.me.id), team: teamPage, tasks: tasksPage, settings: settingsPage, profile: profilePage }[ui.tab];
   const focus = document.activeElement?.closest?.('#app [data-act]');
@@ -361,8 +398,8 @@ function render() {
     : active?.name === 'show' ? '[name=show]:checked' : '';
   $('#app').innerHTML = `<div class="shell"><nav aria-label="Main">${BRAND}${Object.entries(tabs).map(([k, v]) =>
       `<button data-act="tab" data-tab="${k}" ${k === ui.tab ? 'aria-current="page"' : ''}>${ICONS[k]}<span>${v}</span></button>`).join('')}
-      <p class="me">${ICONS.profile}<span><b>${esc(data.me.name)}</b>${longDate(data.today)}</span></p></nav>
-    <main class="${ui.tab === 'tasks' || ui.tab === 'settings' || (ui.tab === 'team' && !ui.person) ? 'wide' : ''}">${page()}</main></div>`;
+      <button class="me" data-act="tab" data-tab="profile" title="Open profile"><i>${face()}</i><span><b>${esc(data.me.name)}</b>${longDate(data.today)}</span></button></nav>
+    <main class="${ui.tab === 'tasks' || ['settings', 'profile'].includes(ui.tab) || (ui.tab === 'team' && !ui.person) ? 'wide' : ''}">${page()}</main></div>`;
   if (field) {
     const again = $(field);
     again?.focus({ preventScroll: true });
@@ -413,6 +450,7 @@ const ACTS = {
   },
 
   type(d) { ui.type = d.type; render(); },
+  section(d) { ui.section = d.section; render(); },
   view(d) { prefs.view = d.view; store.set('prefs', prefs); render(); },
   filter() { ui.filter = !ui.filter; render(); },
 
@@ -450,8 +488,10 @@ const ACTS = {
     $('#dialog').close(); toast(d.on ? 'Login is on' : 'Login is off'); await load();
   },
   'edit-name'() {
-    openForm('Change name', 'changeName', input('Name', 'name', `maxlength="60" required autocomplete="name" value="${esc(data.me.name)}"`), 'Save');
+    openForm('Edit profile', 'changeName', input('Name', 'name', `maxlength="60" required autocomplete="name" value="${esc(data.me.name)}"`), 'Save',
+      data.me.photo ? '<button type="button" class="btn red" data-act="remove-photo">Remove photo</button>' : '');
   },
+  async 'remove-photo'() { await api('changePhoto', { photo: '' }); $('#dialog').close(); toast('Photo removed'); await load(); },
   'edit-password'() {
     openForm('Change password', 'changePassword', `<input type="text" name="username" value="${esc(data.me.username)}" autocomplete="username" hidden>` +
       input('Current password', 'current', 'type="password" autocomplete="current-password" required') +
@@ -495,9 +535,7 @@ const SAVED = { addTask: 'Task added', renameTask: 'Task saved', createUser: 'Lo
 async function submit(form) {
   const action = form.dataset.form, f = new FormData(form), args = Object.fromEntries(f);
   for (const many of ['userIds', 'weeklyOff']) if (form.querySelector(`[name=${many}]`)) args[many] = f.getAll(many);
-  const result = await api(action, args).catch(err => {
-    throw err.message === 'Unknown action' ? new Error('The Apps Script code is old. Ask your admin to update it.') : err;
-  });
+  const result = await api(action, args);
   if (action === 'login') { token = result.token; store.set('token', token); render(); await load(''); return checkPush(); }
   if (action === 'changePassword') { token = result.token; store.set('token', token); }
   $('#dialog').close();
@@ -508,7 +546,7 @@ async function submit(form) {
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
-  const quick = ['tick', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter'].includes(el.dataset.act);
+  const quick = ['tick', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter', 'section'].includes(el.dataset.act);
   if (!quick) el.disabled = true;
   try { await ACTS[el.dataset.act]({ ...el.dataset }); }
   catch (err) { toast(err.message); }
@@ -524,6 +562,13 @@ document.addEventListener('change', e => {
   const { name, value } = e.target;
   if (name === 'theme') Theme.set(value);
   if (name === 'sort') { prefs.sort = value; store.set('prefs', prefs); render(); }
+  if (name === 'view') { prefs.view = value; store.set('prefs', prefs); }
+  if (e.target.id === 'photo-input' && e.target.files[0]) {
+    const badge = e.target.closest('label');
+    badge.classList.add('saving');
+    savePhoto(e.target.files[0]).catch(err => toast(err.message)).finally(() => badge.classList.remove('saving'));
+    e.target.value = '';
+  }
   if (name === 'show') { ui.show = value; render(); }
 });
 document.addEventListener('input', e => {

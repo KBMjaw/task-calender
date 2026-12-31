@@ -42,6 +42,7 @@ The time zone is India. Change `TIME_ZONE` at the top of the script if needed.
 
 ## Good to know
 
+- **Profile photos** are cropped to a small square and saved as text in the `Users` sheet.
 - **Lost admin password:** run `resetAdminPassword` in Apps Script and read the log.
 - **Updating the backend:** paste the new `Code.gs`, then **Deploy > Manage deployments > Edit > New version**. The URL stays the same.
 - Apps Script is slower than a normal server and has daily limits, so this suits a small team.

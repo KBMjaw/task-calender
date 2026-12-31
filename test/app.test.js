@@ -133,6 +133,22 @@ test('anyone can change their own name and nothing else', () => {
   ok(b.call('login', { username: 'priya', password: 'secret1' }));
 });
 
+test('profile photo: saved, checked and removable, also in an older sheet', () => {
+  const { b, priya } = office();
+  b.sheets.Users.data.forEach(row => row.splice(7)); // as made before photos
+  const photo = 'data:image/jpeg;base64,/9j/4AAQ';
+  assert.equal(ok(b.call('state', {}, priya)).me.photo, '');
+  ok(b.call('changePhoto', { photo }, priya));
+  assert.equal(ok(b.call('state', {}, priya)).me.photo, photo);
+  assert.equal(b.sheets.Users.data[0][7], 'photo');
+  ok(b.call('login', { username: 'priya', password: 'secret1' }));
+  for (const bad of ['data:image/svg+xml;base64,AAAA', 'https://x.example/a.jpg', 'data:image/jpeg;base64,A"onerror="', photo + 'A'.repeat(40000)]) {
+    assert.equal(b.call('changePhoto', { photo: bad }, priya).ok, false);
+  }
+  ok(b.call('changePhoto', { photo: '' }, priya));
+  assert.equal(ok(b.call('state', {}, priya)).me.photo, '');
+});
+
 test('sheet formulas cannot be typed in; setup can be repeated', () => {
   const { b, admin, add } = office();
   add('=IMPORTXML("x")', 'daily');
