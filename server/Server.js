@@ -36,7 +36,9 @@ function setup() {
 
 // Run if the admin password is lost.
 function resetAdminPassword() {
-  var admin = rows_('Users').filter(function (u) { return u.role === 'admin'; })[0];
+  var admins = rows_('Users').filter(function (u) { return u.role === 'admin'; });
+  var admin = admins.filter(function (u) { return u.active === 'yes'; })[0] || admins[0];
+  admin.active = 'yes';
   var password = randomToken_().slice(0, 10);
   setPassword_(admin, password);
   publish_();
@@ -51,7 +53,9 @@ var TABLES = {
   Settings: ['key', 'value'],
   Holidays: ['date', 'name'],
   Sessions: ['tokenHash', 'userId', 'expires'],
-  Push: ['endpoint', 'userId']
+  Push: ['endpoint', 'userId'],
+  // More about a person. The switches are on unless they say 'no'.
+  Details: ['userId', 'email', 'phone', 'employeeId', 'department', 'designation', 'joined', 'remind', 'progress', 'buddy', 'archived']
 };
 var DONE_COLUMNS = ['taskId', 'period', 'userId', 'doneAt', 'by'];
 
@@ -200,6 +204,17 @@ function text_(value, label, max) {
   if (s.length > max) fail_(label + ' is too long');
   return s;
 }
+function optional_(value, label, max) {
+  return String(value === undefined || value === null ? '' : value).trim() ? text_(value, label, max) : '';
+}
+function username_(value, ownId) {
+  var username = String(value || '').trim().toLowerCase();
+  if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(username)) fail_('Username: 3 to 30 letters or numbers, no spaces');
+  if (rows_('Users').some(function (u) { return u.username === username && u.id !== ownId; })) {
+    fail_('This username is already used');
+  }
+  return username;
+}
 function password_(value) {
   if (typeof value !== 'string' || value.length < 6) fail_('Password needs at least 6 characters');
   if (value.length > 100) fail_('Password is too long');
@@ -220,6 +235,31 @@ function setPassword_(user, password) {
 }
 function find_(name, id, label) {
   return rows_(name).filter(function (r) { return r.id === id; })[0] || fail_(label + ' not found');
+}
+// Managers and admins look after the team; only admins change logins and settings.
+function isStaff_(user) { return user.role === 'admin' || user.role === 'manager'; }
+// Anyone except yourself, so there is always an admin left who can log in.
+function other_(id, me) {
+  if (id === me.id) fail_('Change your own login in Profile');
+  return find_('Users', id, 'Employee');
+}
+function details_(userId) {
+  return rows_('Details').filter(function (d) { return d.userId === userId; })[0] || { userId: userId };
+}
+function saveDetails_(row) { if (row._row) update_('Details', row); else append_('Details', row); }
+function logOut_(userId) {
+  remove_('Sessions', function (s) { return s.userId === userId; });
+  remove_('Push', function (p) { return p.userId === userId; });
+}
+function stopTasksOf_(userId) {
+  rows_('Tasks').forEach(function (t) { if (t.userId === userId && !t.end) stopTask_(t); });
+}
+function setActive_(user, active) {
+  user.active = active ? 'yes' : 'no';
+  update_('Users', user);
+  if (active) return;
+  logOut_(user.id);
+  stopTasksOf_(user.id);
 }
 function employee_(id) {
   var u = find_('Users', id, 'Employee');
@@ -262,6 +302,7 @@ function doPost(e) {
       if (action.reads) loadCopies_(action.reads(req));
       if (action.access !== 'public') user = authenticate_(req.token);
       if (action.access === 'admin' && user.role !== 'admin') fail_('Admin only');
+      if (action.access === 'staff' && !isStaff_(user)) fail_('Admin only');
       return action.run(req, user);
     };
     if (!action.writes) return json_({ ok: true, data: run() });
@@ -324,7 +365,7 @@ function currentSheets_(today) {
   return names.concat('Done ' + today.slice(0, 7));
 }
 
-var BASE_READS = ['Sessions', 'Users', 'Tasks', 'Settings', 'Holidays'];
+var BASE_READS = ['Sessions', 'Users', 'Tasks', 'Settings', 'Holidays', 'Details'];
 
 function photo_(user) {
   var cache = CacheService.getScriptCache(), photo = cache.get('photo:' + user.id);
@@ -367,7 +408,8 @@ var ACTIONS = {
   }, run: function (req, me) {
     var today = today_();
     var month = Logic.isMonth(String(req.month)) ? req.month : today.slice(0, 7);
-    var admin = me.role === 'admin';
+    var admin = isStaff_(me), more = {};
+    if (me.role === 'admin') rows_('Details').forEach(function (d) { more[d.userId] = d; });
     var tasks = rows_('Tasks').filter(function (t) { return admin || t.userId === me.id; });
     var mine = {};
     tasks.forEach(function (t) { mine[t.id] = true; });
@@ -377,12 +419,18 @@ var ACTIONS = {
     }
     return {
       today: today, month: month,
-      me: { id: me.id, name: me.name, username: me.username, role: me.role, photo: photo_(me) },
+      me: { id: me.id, name: me.name, username: me.username, role: me.role, photo: photo_(me), buddy: details_(me.id).buddy !== 'no' },
       settings: settings_(),
       users: !admin ? [] : rows_('Users')
-        .filter(function (u) { return u.role === 'employee'; })
+        .filter(function (u) { return u.role === 'employee' || (me.role === 'admin' && u.id !== me.id); })
         .map(function (u) {
-          return { id: u.id, name: u.name, username: u.username, active: u.active === 'yes' };
+          var user = { id: u.id, name: u.name, username: u.username, role: u.role, active: u.active === 'yes' };
+          if (me.role !== 'admin') return user; // contact details are for admins only
+          var d = more[u.id] || {};
+          ['email', 'phone', 'employeeId', 'department', 'designation', 'joined'].forEach(function (k) { user[k] = d[k] || ''; });
+          ['remind', 'progress', 'buddy'].forEach(function (k) { user[k] = d[k] !== 'no'; });
+          user.archived = d.archived === 'yes';
+          return user;
         }),
       tasks: tasks.map(function (t) {
         return { id: t.id, userId: t.userId, title: t.title, type: t.type, start: t.start, end: t.end };
@@ -394,7 +442,7 @@ var ACTIONS = {
   } },
 
   tick: { access: 'user', writes: true, reads: function () { return BASE_READS; }, run: function (req, me) {
-    var admin = me.role === 'admin';
+    var admin = isStaff_(me);
     var task = find_('Tasks', req.taskId, 'Task');
     if (!admin && task.userId !== me.id) fail_('Task not found');
     var period = String(req.period);
@@ -435,31 +483,84 @@ var ACTIONS = {
   } },
 
   createUser: { access: 'admin', writes: true, run: function (req) {
-    var username = String(req.username || '').trim().toLowerCase();
-    if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(username)) {
-      fail_('Username: 3 to 30 letters or numbers, no spaces');
-    }
-    if (rows_('Users').some(function (u) { return u.username === username; })) {
-      fail_('This username is already used');
-    }
+    var username = username_(req.username);
     append_('Users', newUser_(text_(req.name, 'Name', 60), username, password_(req.password), 'employee'));
   } },
 
-  resetPassword: { access: 'admin', writes: true, run: function (req) {
-    setPassword_(employee_(req.userId), password_(req.password));
+  resetPassword: { access: 'admin', writes: true, run: function (req, me) {
+    setPassword_(other_(req.userId, me), password_(req.password));
   } },
 
-  setActive: { access: 'admin', writes: true, run: function (req) {
-    var user = employee_(req.userId);
-    user.active = req.active ? 'yes' : 'no';
+  setActive: { access: 'admin', writes: true, run: function (req, me) {
+    setActive_(other_(req.userId, me), !!req.active);
+  } },
+
+  // Everything in the Edit employee window. All checks come before the first write.
+  saveUser: { access: 'admin', writes: true, run: function (req, me) {
+    var user = other_(req.userId, me), more = details_(user.id);
+    var was = { role: user.role, active: user.active === 'yes' };
+    user.name = text_(req.name, 'Name', 60);
+    user.username = username_(req.username, user.id);
+    if (['employee', 'manager', 'admin'].indexOf(req.role) < 0) fail_('Choose a role');
+    user.role = req.role;
+
+    more.email = String(req.email || '').trim();
+    if (more.email && (more.email.length > 100 || !/^[A-Za-z0-9][^\s@]*@[^\s@]+\.[^\s@]+$/.test(more.email))) fail_('Check the email address');
+    more.phone = String(req.phone || '').trim();
+    if (more.phone && !/^\+?[0-9][0-9 ()-]{5,19}$/.test(more.phone)) fail_('Check the phone number');
+    more.employeeId = optional_(req.employeeId, 'Employee ID', 30);
+    if (more.employeeId && rows_('Details').some(function (d) {
+      return d.userId !== user.id && d.employeeId.toLowerCase() === more.employeeId.toLowerCase();
+    })) fail_('This employee ID is already used');
+    more.department = optional_(req.department, 'Department', 60);
+    more.designation = optional_(req.designation, 'Designation', 60);
+    more.joined = String(req.joined || '');
+    if (more.joined && !Logic.isDate(more.joined)) fail_('Check the joining date');
+    ['remind', 'progress', 'buddy'].forEach(function (k) { more[k] = req[k] === false ? 'no' : ''; });
+    if (req.active) more.archived = '';
+    var password = req.password ? password_(req.password) : '';
+
     update_('Users', user);
-    if (req.active) return;
-    remove_('Sessions', function (s) { return s.userId === user.id; });
-    remove_('Push', function (p) { return p.userId === user.id; });
-    rows_('Tasks').forEach(function (t) { if (t.userId === user.id && !t.end) stopTask_(t); });
+    saveDetails_(more);
+    if (password) setPassword_(user, password);
+    if (!!req.active !== was.active) setActive_(user, !!req.active);
+    if (was.role === 'employee' && user.role !== 'employee') stopTasksOf_(user.id);
   } },
 
-  addTask: { access: 'admin', writes: true, run: function (req) {
+  // Archived people are hidden from the list. Nothing of theirs is deleted.
+  archiveUser: { access: 'admin', writes: true, run: function (req, me) {
+    var user = other_(req.userId, me), more = details_(user.id);
+    more.archived = req.archived ? 'yes' : '';
+    saveDetails_(more);
+    setActive_(user, !req.archived);
+  } },
+
+  logOutUser: { access: 'admin', writes: true, run: function (req, me) {
+    logOut_(other_(req.userId, me).id);
+  } },
+
+  // For the Security and Activity parts of the Edit employee window.
+  userInfo: { access: 'admin', reads: function () {
+    var today = today_();
+    return BASE_READS.concat('Push', currentSheets_(today), 'Done ' + Logic.addMonths(today.slice(0, 7), -1));
+  }, run: function (req) {
+    var user = find_('Users', req.userId, 'Employee'), now = now_().getTime(), today = today_(), titles = {}, recent = [];
+    var mine = function (row) { return row.userId === user.id; };
+    var logins = rows_('Sessions').filter(mine).map(function (s) { return Number(s.expires); }).filter(function (t) { return t > now; });
+    rows_('Tasks').filter(mine).forEach(function (t) { titles[t.id] = t; });
+    currentSheets_(today).concat('Done ' + Logic.addMonths(today.slice(0, 7), -1))
+      .filter(function (n, i, all) { return all.indexOf(n) === i; })
+      .forEach(function (n) { recent = recent.concat(rows_(n).filter(mine)); });
+    return {
+      devices: logins.length, alerts: rows_('Push').filter(mine).length,
+      lastLogin: logins.length ? Utilities.formatDate(new Date(Math.max.apply(null, logins) - SESSION_DAYS * 86400000), TIME_ZONE, 'yyyy-MM-dd HH:mm') : '',
+      recent: recent.filter(function (d) { return titles[d.taskId]; })
+        .sort(function (a, b) { return a.doneAt < b.doneAt ? 1 : a.doneAt > b.doneAt ? -1 : 0; }).slice(0, 12)
+        .map(function (d) { return { title: titles[d.taskId].title, type: titles[d.taskId].type, period: d.period, at: d.doneAt, by: d.by }; })
+    };
+  } },
+
+  addTask: { access: 'staff', writes: true, run: function (req) {
     var title = text_(req.title, 'Task name', 80);
     if (['daily', 'weekly', 'monthly'].indexOf(req.type) < 0) fail_('Choose daily, weekly or monthly');
     if (!Array.isArray(req.userIds) || !req.userIds.length) fail_('Choose at least one employee');
@@ -473,13 +574,13 @@ var ACTIONS = {
     });
   } },
 
-  renameTask: { access: 'admin', writes: true, run: function (req) {
+  renameTask: { access: 'staff', writes: true, run: function (req) {
     var task = find_('Tasks', req.taskId, 'Task');
     task.title = text_(req.title, 'Task name', 80);
     update_('Tasks', task);
   } },
 
-  stopTask: { access: 'admin', writes: true, run: function (req) {
+  stopTask: { access: 'staff', writes: true, run: function (req) {
     stopTask_(find_('Tasks', req.taskId, 'Task'));
   } },
 
@@ -526,7 +627,7 @@ var ACTIONS = {
     var today = today_();
     var user = rows_('Users').filter(function (u) { return u.id === sub.userId && u.active === 'yes'; })[0];
     if (!user) return null;
-    if (user.role === 'admin') {
+    if (isStaff_(user)) {
       var people = milestones_(today).people;
       return { progress: Object.keys(people).map(function (id) { return people[id]; })
         .sort(function (a, b) { return b.at - a.at; }).slice(0, 5) };
@@ -555,6 +656,7 @@ function milestones_(today) {
 // `rows` are the marks from before this tick. Each step counts once a day, so
 // removing a tick and adding it again sends nothing.
 function milestone_(me, task, rows, today) {
+  if (details_(me.id).progress === 'no') return;
   var mine = {}, total = 0, count = 0;
   rows_('Tasks').forEach(function (t) {
     if (t.userId === me.id && t.type === 'daily' && Logic.applies(t, today)) { mine[t.id] = true; total++; }
@@ -571,7 +673,7 @@ function milestone_(me, task, rows, today) {
 function tellAdmins_() {
   try {
     var admins = {};
-    rows_('Users').forEach(function (u) { if (u.role === 'admin' && u.active === 'yes') admins[u.id] = true; });
+    rows_('Users').forEach(function (u) { if (isStaff_(u) && u.active === 'yes') admins[u.id] = true; });
     var gone = push_(rows_('Push').filter(function (p) { return admins[p.userId]; }));
     if (!Object.keys(gone).length) return;
     var lock = LockService.getScriptLock();
@@ -616,9 +718,11 @@ function sendReminders() {
   if (hour !== settings.reminderHour || props.getProperty('REMINDED') === today) return;
   props.setProperty('REMINDED', today);
 
-  var tasks = rows_('Tasks'), done = doneMap_(currentSheets_(today)), gone = {};
+  var tasks = rows_('Tasks'), done = doneMap_(currentSheets_(today)), gone = {}, quiet = {};
+  rows_('Details').forEach(function (d) { if (d.remind === 'no') quiet[d.userId] = true; });
   if (!Logic.isOff(today, settings)) {
     gone = push_(rows_('Push').filter(function (sub) {
+      if (quiet[sub.userId]) return false;
       var mine = tasks.filter(function (t) { return t.userId === sub.userId; });
       var r = Logic.reminders(mine, done, today, settings);
       return r.daily + r.weekly + r.monthly + r.late;

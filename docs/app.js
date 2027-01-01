@@ -42,9 +42,11 @@ function useData(d) {
   done = Object.fromEntries(d.done.map(k => [k, true]));
   ui.month = d.month;
   months[d.month] = d;
-  if (!ui.tab) ui.tab = isAdmin() ? 'team' : 'today';
+  if (!tabsOf()[ui.tab]) { ui.tab = isStaff() ? 'team' : 'today'; ui.person = ''; } // also after a change of role
   if (!ui.day.startsWith(d.month)) ui.day = d.today.startsWith(d.month) ? d.today : d.month + '-01';
 }
+const tabsOf = () => isStaff() ? { team: 'Team', tasks: 'Tasks', profile: 'Profile', ...(isAdmin() && { settings: 'Settings' }) }
+  : { today: 'Today', mine: 'My tasks', tracker: 'Tracker', profile: 'Profile' };
 let loadId = 0, loadedAt = 0, saving = 0, stale = false, tickQueue = Promise.resolve();
 let months = {}; // months already seen, so going back to one is instant
 async function load(month = ui.month) {
@@ -67,9 +69,10 @@ function accept(d, id) {
   store.set('state', d);
   useData(d);
   render();
-  if (isAdmin()) Buddy.emit('team', teamAchievements());
+  if (isStaff()) Buddy.emit('team', teamAchievements());
 }
 const isAdmin = () => data.me.role === 'admin';
+const isStaff = () => isAdmin() || data.me.role === 'manager'; // looks after the team
 
 /* ---------- Task Buddy ---------- */
 
@@ -89,10 +92,10 @@ function teamAchievements() {
   });
 }
 function updateBuddy() {
-  if (!token || !data) return Buddy.update(null);
-  const today = isAdmin() ? activeUsers().map(u => goal(u.id, 'daily')).reduce((a, g) => ({ done: a.done + g.done, total: a.total + g.total }), { done: 0, total: 0 }) : goal(data.me.id, 'daily');
-  const home = ui.tab === (isAdmin() ? 'team' : 'today');
-  Buddy.update({ id: data.me.id, name: data.me.name, admin: isAdmin() }, { today, home, open: isAdmin() ? 0 : openCount(), late: isAdmin() ? 0 : lateOpen(),
+  if (!token || !data || data.me.buddy === false) return Buddy.update(null);
+  const today = isStaff() ? activeUsers().map(u => goal(u.id, 'daily')).reduce((a, g) => ({ done: a.done + g.done, total: a.total + g.total }), { done: 0, total: 0 }) : goal(data.me.id, 'daily');
+  const home = ui.tab === (isStaff() ? 'team' : 'today');
+  Buddy.update({ id: data.me.id, name: data.me.name, admin: isStaff() }, { today, home, open: isStaff() ? 0 : openCount(), late: isStaff() ? 0 : lateOpen(),
     busy: () => saving > 0 || $('#dialog').open || !!document.activeElement?.matches('input, select, textarea') });
   if (home) Buddy.emit('open');
 }
@@ -102,10 +105,17 @@ function reward(d) {
   if (!task) return;
   for (const el of document.querySelectorAll(`#app [data-task="${CSS.escape(d.task)}"][data-period="${d.period}"]`)) (el.querySelector('.box, .cell') || el).classList.add('just-done');
   document.querySelector('.stat.progress .meter i')?.classList.add('just-grew');
-  if (isAdmin()) return Buddy.emit('team', teamAchievements());
+  if (isStaff()) return Buddy.emit('team', teamAchievements());
   Buddy.emit('task-done', { ...goal(data.me.id, task.type), key: Logic.key(d.task, d.period), current: d.period === Logic.periodOf(task.type, data.today) });
 }
+// One button for the character and its chocolate celebrations.
+function buddyButton() {
+  if (data.me.buddy === false) return '';
+  const on = Buddy.settings.on;
+  return `<button class="round cheer" data-act="cheer" role="switch" aria-checked="${on}" aria-label="Task Buddy and chocolate celebrations" title="Task Buddy and chocolate: ${on ? 'on' : 'off'}">${ICONS.chocolate}</button>`;
+}
 function buddyPanel() {
+  if (data.me.buddy === false) return '';
   const s = Buddy.settings;
   const row = (key, label, hint) => `<li><label><span>${label}<small>${hint}</small></span><input type="checkbox" role="switch" name="buddy" value="${key}" ${s[key] ? 'checked' : ''} ${key !== 'on' && (!s.on || (key === 'chocolate' && !s.party)) ? 'disabled' : ''}></label></li>`;
   return `<section class="panel" id="buddy-settings">${panelHead(ICONS.gift, 'Reward Companion', 'Task Buddy cheers when tasks are done')}
@@ -123,7 +133,7 @@ const longDate = d => show(d, { weekday: 'short', day: 'numeric', month: 'short'
 const monthName = m => show(m + '-01', { month: 'long', year: 'numeric' });
 const tasksOf = userId => data.tasks.filter(t => t.userId === userId);
 const statusOf = (t, p) => Logic.status(t, p, !!done[Logic.key(t.id, p)], data.today, data.settings);
-const canTick = (t, p) => Logic.canTick(t, p, data.today, data.settings, isAdmin());
+const canTick = (t, p) => Logic.canTick(t, p, data.today, data.settings, isStaff());
 const percent = ([a, b]) => (b ? Math.round(a / b * 100) + '%' : '–');
 const title = (text, side = '') => `<div class="title"><h2>${text}</h2><span>${side}</span></div>`;
 const pageHead = (text, sub = '', side = '') => `<header class="page-head"><div><h1>${text}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${side}</header>`;
@@ -156,6 +166,18 @@ const ICONS = {
   back: icon('<path d="m14.5 5-7 7 7 7"/>'),
   search: icon('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'),
   filter: icon('<path d="M4 5h16l-6.2 7.4V19l-3.6-2v-4.6z"/>'),
+  chocolate: icon('<rect x="6.500" y="2.500" width="11" height="19" rx="2"/><path d="M12 2.500v10M6.500 7.500h11M6.500 12.500l2.200-1.500 2.200 1.500 2.200-1.500 2.200 1.500 2.200-1.500"/>'),
+  close: icon('<path d="M6 6l12 12M18 6 6 18"/>'),
+  at: icon('<circle cx="12" cy="12" r="3.800"/><path d="M15.800 8.200v5.300c0 3 4.700 2.500 4.700-1.800a8.500 8.500 0 1 0-3.500 7"/>'),
+  mail: icon('<rect x="3" y="5.500" width="18" height="13" rx="2"/><path d="m3.500 7 8.500 6 8.500-6"/>'),
+  phone: icon('<path d="M5 3.500h3.500l1.700 4.600-2.200 1.500a12 12 0 0 0 6.400 6.400l1.500-2.200 4.600 1.700V19a1.700 1.700 0 0 1-1.900 1.700C10.700 20 4 13.300 3.300 5.400A1.700 1.700 0 0 1 5 3.500z"/>'),
+  card: icon('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.500" cy="10.500" r="1.800"/><path d="M5.800 15.500c.4-2 5-2 5.400 0M14 10h4M14 14h4"/>'),
+  building: icon('<path d="M4 20.500V5l9-1.500v17M13 9h6.500v11.500M2.500 20.500h19M7.500 8.500h2M7.500 12h2M7.500 15.500h2M16 12.500h.5M16 16h.5"/>'),
+  bag: icon('<rect x="3" y="7.500" width="18" height="12" rx="2"/><path d="M8.500 7.500V5h7v2.500M3 12.500h18M12 11.500v2"/>'),
+  lock: icon('<rect x="5" y="10.500" width="14" height="10" rx="2"/><path d="M8 10.500V7.500a4 4 0 0 1 8 0v3"/>'),
+  history: icon('<path d="M4 5v4.500h4.500M4.300 9.500a8.500 8.500 0 1 1-.6 4.500M12 7.500V12l3 2"/>'),
+  archive: icon('<rect x="3" y="4.500" width="18" height="4.500" rx="1"/><path d="M5 9v10.500h14V9M10 13h4"/>'),
+  off: icon('<circle cx="10" cy="8" r="4"/><path d="M3 20c.5-4 3.500-6 7-6 1.300 0 2.500.3 3.500.8M16.500 16.500l4 4M20.500 16.500l-4 4"/>'),
   gift: icon('<path d="M4 11h16v9H4zM3 7.500h18V11H3zM12 7.500V20M12 7.500C9 7.500 7 6.500 7 5s3-2 5 2.500C14 3 17 3.500 17 5s-2 2.500-5 2.500z"/>'),
   minus: icon('<path d="M5 12h14"/>'),
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
@@ -232,7 +254,7 @@ function todayPage() {
     <header class="page-head hello"><div><h1><span id="greeting">${greeting()}</span>, <span class="me-name">${esc(data.me.name)}</span> <span aria-hidden="true">👋</span></h1>
         <p>Here is your task progress for today.</p></div>
       <div class="top-tools"><span class="chip">${ICONS.tracker}${longDate(today)}</span>
-        <button class="round" data-act="alerts" aria-label="Notifications${alerts ? `, ${alerts} open` : ''}">${ICONS.bell}${alerts ? '<i></i>' : ''}</button>
+        <button class="round" data-act="alerts" aria-label="Notifications${alerts ? `, ${alerts} open` : ''}">${ICONS.bell}${alerts ? '<i></i>' : ''}</button>${buddyButton()}
         <button class="switch" data-act="flip-theme" role="switch" aria-checked="${dark}" aria-label="Dark mode">${ICONS.sun}${ICONS.moon}</button></div></header>
     <div class="stats-row">${card('daily', ICONS.today)}${card('weekly', ICONS.tracker)}${card('monthly', ICONS.layers)}
       <div class="stat progress"><i class="mini-ring" style="--p:${progress ?? 0}"></i><b>${progress === null ? '–' : progress + '%'}</b><span>Today's progress</span>
@@ -296,7 +318,7 @@ function wheel(tasks, days, score) {
       const cell = `<path class="cell c-${s}" d="${sector(edge - step * (j + 1), edge - step * j, a1, a2)}"/>${
         t && TRACK[s] && font > 8 ? `<text class="mark m-${s}" x="${mx}" y="${my}" font-size="${(s === 'pending' ? font * 1.5 : font).toFixed(1)}">${TRACK[s]}</text>` : ''}`;
       // An admin can change any past day, so there the day must be chosen first.
-      if (t && canTick(t, d) && (!isAdmin() || d === data.today || d === ui.day)) {
+      if (t && canTick(t, d) && (!isStaff() || d === data.today || d === ui.day)) {
         buttons += `<g class="tap" data-act="cell" data-task="${esc(t.id)}" data-period="${d}" role="button" tabindex="0"
           aria-pressed="${s === 'done'}" aria-label="${esc(t.title)}, ${longDate(d)}: ${stateName(s, 'daily', d)}">${cell}<title>${esc(t.title)}: ${stateName(s, 'daily', d)}</title></g>`;
       } else cells += cell;
@@ -349,7 +371,8 @@ function tracker(userId, name = '') {
 
 /* ---------- Admin ---------- */
 
-const activeUsers = () => data.users.filter(u => u.active).sort((a, b) => a.name.localeCompare(b.name));
+const roleOf = u => u.role || 'employee';
+const activeUsers = () => data.users.filter(u => u.active && roleOf(u) === 'employee').sort((a, b) => a.name.localeCompare(b.name));
 
 // Today's daily tasks of each employee, most complete first.
 function todayProgress() {
@@ -383,7 +406,7 @@ function teamPage() {
   }
   const month = data.today.slice(0, 7), users = activeUsers();
   const fresh = newSteps();
-  return `${pageHead('Team', monthName(month), `<button class="round" data-act="alerts" aria-label="Today's progress${fresh ? ', new' : ''}">${ICONS.bell}${fresh ? '<i></i>' : ''}</button>`)}
+  return `${pageHead('Team', monthName(month), `<div class="top-tools"><button class="round" data-act="alerts" aria-label="Today's progress${fresh ? ', new' : ''}">${ICONS.bell}${fresh ? '<i></i>' : ''}</button>${buddyButton()}</div>`)}
     ${users.length ? `<div class="people">${users.map(u => {
       const tasks = tasksOf(u.id), s = Logic.score(tasks, done, month, data.today, data.settings);
       const today = tasks.filter(t => t.type === 'daily').map(t => statusOf(t, data.today)).filter(x => x === 'done' || x === 'pending');
@@ -394,7 +417,7 @@ function teamPage() {
           <span class="${s.missed ? 'red' : ''}">${s.missed} missed</span></span>
           <span class="meter" aria-hidden="true"><i style="width:${today.length ? count / today.length * 100 : 0}%"></i></span>
           <small>${today.length ? `Today ${count} of ${today.length} done` : 'Nothing due today'}</small></span></button>`;
-    }).join('')}</div>` : empty('No employees yet. Create their logins in Settings.')}`;
+    }).join('')}</div>` : empty(isAdmin() ? 'No employees yet. Create their logins in Settings.' : 'No employees yet. Your admin creates their logins.')}`;
 }
 
 const SORTS = { az: 'Name (A-Z)', za: 'Name (Z-A)', most: 'Most tasks', pending: 'Most pending' };
@@ -437,7 +460,7 @@ function taskResults() {
 }
 
 function tasksPage() {
-  if (!activeUsers().length) return pageHead('Tasks') + empty('Create an employee login in Settings first.');
+  if (!activeUsers().length) return pageHead('Tasks') + empty(isAdmin() ? 'Create an employee login in Settings first.' : 'No employees yet. Your admin creates their logins.');
   return taskFrame('Tasks', 'Manage and track all tasks by time period', openTasks(),
     `<button class="btn main" data-act="new-task">${ICONS.plus}Add task</button>`, taskResults());
 }
@@ -445,7 +468,7 @@ function tasksPage() {
 // Title, search, filter and period tabs, shared by admin and employee.
 function taskFrame(name, sub, all, button, results) {
   return `${pageHead(name, sub, `<div class="tools">
-      <label class="search">${ICONS.search}<input id="task-search" type="search" placeholder="Search tasks…" aria-label="Search tasks${isAdmin() ? ' or people' : ''}" value="${esc(ui.search)}" autocomplete="off"></label>
+      <label class="search">${ICONS.search}<input id="task-search" type="search" placeholder="Search tasks…" aria-label="Search tasks${isStaff() ? ' or people' : ''}" value="${esc(ui.search)}" autocomplete="off"></label>
       <button class="btn filter" data-act="filter" aria-expanded="${ui.filter}" aria-label="Filter">${ICONS.filter}${ui.show === 'all' ? '' : '<i></i>'}</button>${button}</div>`)}
     ${ui.filter ? `<fieldset class="filters"><legend class="sr">Show</legend><div class="checks">${[['all', 'All'], ['pending', 'Not done'], ['done', 'Done']].map(([v, n]) =>
       `<label><input type="radio" name="show" value="${v}" ${v === ui.show ? 'checked' : ''}>${n}</label>`).join('')}</div></fieldset>` : ''}
@@ -454,17 +477,87 @@ function taskFrame(name, sub, all, button, results) {
     <div id="task-results">${results}</div>`;
 }
 
+/* ---------- Edit employee ---------- */
+
+const initial = name => esc([...name][0].toUpperCase());
+const ROLES = { employee: ['Employee', ICONS.profile], manager: ['Manager', ICONS.team], admin: ['Administrator', ICONS.shield] };
+const CAN = [['Tick their own tasks', 'e'], ['See their own tracker', 'e'], ['See the whole team', 'ma'], ['Add, rename and stop tasks', 'ma'], ['Change marks of any past day', 'ma'],
+  ['Get progress notifications', 'ma'], ['Create and edit logins', 'a'], ['Set off days and holidays', 'a']];
+
+function employeeEditor(u) {
+  const field = (label, name, pic, attrs = '') => `<label class="field">${label}${attrs.includes('required') ? ' <span class="must" aria-hidden="true">*</span>' : ''}<span class="boxed">${ICONS[pic]}<input name="${name}" value="${esc(u[name] || '')}" ${attrs}></span></label>`;
+  const toggle = (name, label, hint, on = u[name] !== false) => `<li><label><span>${label}<small>${hint}</small></span><input type="checkbox" role="switch" name="${name}" ${on ? 'checked' : ''}></label></li>`;
+  const plain = 'autocomplete="off" autocapitalize="none" spellcheck="false"', worker = roleOf(u) === 'employee';
+  const panels = {
+    general: ['General', 'profile', 'General information', 'Update employee details and account role', `<div class="two-cols">
+      ${field('Full name', 'name', 'profile', 'maxlength="60" required autocomplete="off"')}${field('Username', 'username', 'at', `maxlength="30" required ${plain}`)}
+      ${field('Email address', 'email', 'mail', `type="email" maxlength="100" ${plain}`)}${field('Phone number', 'phone', 'phone', 'type="tel" maxlength="20" autocomplete="off"')}
+      ${field('Employee ID', 'employeeId', 'card', 'maxlength="30" autocomplete="off" placeholder="EMP-001"')}${field('Department', 'department', 'building', 'maxlength="60" autocomplete="off"')}
+      ${field('Designation', 'designation', 'bag', 'maxlength="60" autocomplete="off"')}${field('Joining date', 'joined', 'tracker', 'type="date"')}</div>
+      <fieldset><legend>Account role</legend><div class="checks choice">${Object.entries(ROLES).map(([v, [n, pic]]) =>
+        `<label><input type="radio" name="role" value="${v}" ${v === roleOf(u) ? 'checked' : ''}>${pic}${v === 'admin' ? 'Admin' : n}</label>`).join('')}</div>
+        ${worker ? '<p class="hint" id="role-note" hidden>Their open tasks will stop, as managers and admins have no tasks of their own. Past marks stay.</p>' : ''}</fieldset>
+      <h4>Account status</h4><ul class="switches">${toggle('active', 'Enable employee login', 'Turning it off also stops their tasks. Past marks stay.', u.active)}
+      ${toggle('buddy', 'Chocolate celebration with Task Buddy', 'Cheers this person when tasks are done')}</ul>`],
+    security: ['Security', 'lock', 'Security', 'Password and devices', `
+      <label class="field">New password<span class="boxed">${ICONS.lock}<input name="password" minlength="6" maxlength="100" placeholder="Leave empty to keep the old one" ${plain}></span></label>
+      <p class="hint">A new password logs the person out on all devices.</p>
+      <h4>Logged in</h4><div data-info="devices"><p class="empty">Loading…</p></div>`],
+    permissions: ['Permissions', 'layers', 'Permissions', 'What each role can do. Change the role under General', `
+      <table class="can" data-role="${roleOf(u)}"><thead><tr><td></td><th scope="col">Employee</th><th scope="col">Manager</th><th scope="col">Admin</th></tr></thead>
+      <tbody>${CAN.map(([what, who]) => `<tr><th scope="row">${what}</th>${['e', 'm', 'a'].map(r => `<td>${who.includes(r) ? `${ICONS.check}<span class="sr">Yes</span>` : '<span class="sr">No</span>'}</td>`).join('')}</tr>`).join('')}</tbody></table>`],
+    notifications: ['Notifications', 'bell', 'Notifications', 'Messages about this employee’s tasks', `<ul class="switches">
+      ${toggle('remind', 'Pending task reminder', 'Once a day to this employee, at the hour set in Settings')}${toggle('progress', 'Progress to admins and managers', 'When this employee reaches 25%, 50% and 100%')}</ul>
+      <div data-info="alerts"></div>`],
+    activity: ['Activity', 'history', 'Activity', 'Recent work of this employee', '<div data-info="activity"><p class="empty">Loading…</p></div>'],
+  };
+  return `<form class="editor" data-form="saveUser" data-user="${esc(u.id)}">${hidden('userId', u.id)}
+    <header><i>${ICONS.team}</i><h2>Edit employee</h2><button type="button" class="icon-btn" data-act="close" aria-label="Close">${ICONS.close}</button></header>
+    <aside><div class="person"><i class="avatar a0" aria-hidden="true">${initial(u.name)}</i><b>${esc(u.name)}</b><span>${esc(u.username)}</span>
+        <em class="status ${u.active ? 'on' : ''}">${u.archived ? 'Archived' : u.active ? 'Active' : 'Login off'}</em></div>
+      <div class="editor-tabs" role="group" aria-label="Sections">${Object.entries(panels).map(([k, [n, pic]], i) =>
+        `<button type="button" data-act="editor-tab" data-panel="${k}" aria-pressed="${!i}">${ICONS[pic]}${n}</button>`).join('')}</div></aside>
+    <div class="editor-body">${Object.entries(panels).map(([k, [, , head, sub, body]], i) => `<section data-part="${k}" ${i ? 'hidden' : ''}><h3>${head}</h3><p class="sub">${sub}</p>${body}</section>`).join('')}</div>
+    <footer><p class="error" role="alert"></p><div class="ask" hidden></div>
+      <div class="btns">${u.archived ? `<button type="button" class="btn" data-act="archive-user" data-id="${esc(u.id)}" data-on="">${ICONS.archive}Restore</button>`
+        : `${u.active ? `<button type="button" class="btn red" data-act="editor-ask" data-ask="off">${ICONS.off}Deactivate</button>` : `<button type="button" class="btn" data-act="set-active" data-id="${esc(u.id)}" data-on="1">${ICONS.check}Activate</button>`}
+      <button type="button" class="btn" data-act="editor-ask" data-ask="archive">${ICONS.archive}Archive</button>`}
+      <span></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn main">${ICONS.check}Save changes</button></div></footer></form>`;
+}
+function showPart(name) {
+  document.querySelectorAll('.editor [data-part]').forEach(el => { el.hidden = el.dataset.part !== name; });
+  document.querySelectorAll('.editor-tabs button').forEach(el => { el.setAttribute('aria-pressed', el.dataset.panel === name); if (el.dataset.panel === name) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+  $('.editor-body').scrollTop = 0;
+}
+// Logins and recent ticks, fetched when the window opens.
+async function fillEditor(u) {
+  const put = (name, html) => { const el = $(`.editor[data-user="${CSS.escape(u.id)}"] [data-info=${name}]`); if (el) el.innerHTML = html; };
+  const when = at => `${longDate(at.slice(0, 10))}, ${clock(at.slice(11))}`;
+  let info;
+  try { info = await api('userInfo', { userId: u.id }); }
+  catch (e) { ['devices', 'activity'].forEach(k => put(k, empty(esc(e.message)))); return; }
+  put('devices', `<ul class="items"><li><i class="avatar a0">${info.devices}</i><span>${info.devices === 1 ? 'Device' : 'Devices'}<small>${info.lastLogin ? `Last login ${when(info.lastLogin)}` : 'Not logged in now'}</small></span>
+    ${info.devices ? `<button type="button" class="btn quiet" data-act="log-out-user" data-id="${esc(u.id)}">Log out all</button>` : ''}</li></ul>`);
+  put('alerts', `<p class="hint with-icon">${ICONS.info}${info.alerts ? `Notifications are on for ${info.alerts} ${info.alerts === 1 ? 'device' : 'devices'}.` : 'This person has not turned on notifications on any device yet.'}</p>`);
+  const score = Logic.score(tasksOf(u.id), done, data.today.slice(0, 7), data.today, data.settings);
+  put('activity', `<dl class="stats">${[['This month', percent(score.all)], ['Done', score.all[0]], ['Missed', score.missed]].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
+    ${info.recent.length ? `<ul class="items">${info.recent.map(r => `<li><i class="avatar good">${ICONS.check}</i><span>${esc(r.title)}<small>${NAMES[r.type]} · ${/\d:\d\d$/.test(r.at) ? when(r.at) : longDate(r.period)}${r.by && r.by !== u.username ? ` · by ${esc(r.by)}` : ''}</small></span></li>`).join('')}</ul>` : empty('No tasks ticked this month or last month.')}`);
+}
+
 function settingsPage() {
-  const s = data.settings, users = data.users.slice().sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
+  const row = (u, i) => `<li class="${u.active ? '' : 'inactive'}"><i class="avatar a${i % 3}" aria-hidden="true">${initial(u.name)}</i>
+        <span>${esc(u.name)}${roleOf(u) === 'employee' ? '' : ` <em class="tag">${ROLES[u.role][0]}</em>`}<small>${[esc(u.username), esc(u.designation || ''), u.archived ? 'archived' : u.active ? '' : 'login off'].filter(Boolean).join(', ')}</small></span>
+        <button class="icon-btn edged" data-act="edit-user" data-id="${esc(u.id)}" aria-label="Edit ${esc(u.name)}" title="Edit">${ICONS.edit}</button></li>`;
+  const archived = data.users.filter(u => u.archived);
+  const s = data.settings, users = data.users.filter(u => !u.archived).sort((a, b) => b.active - a.active || a.name.localeCompare(b.name));
   const holidays = Object.keys(s.holidays).sort().filter(d => d >= data.today.slice(0, 4));
   const hour = h => `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`;
   return `<div class="gear" aria-hidden="true">${ICONS.settings}</div>
     <p class="crumb" aria-hidden="true">${ICONS.team}Settings</p>${pageHead('Settings', 'Manage team, schedule and holidays')}
     <div class="settings"><section class="panel">
       ${panelHead(ICONS.team, `Employees (${users.length})`, 'Manage team members and their access', `<button class="btn soft" data-act="new-user">${ICONS.plus}Create login</button>`)}
-      ${users.length ? `<ul class="items">${users.map((u, i) => `<li class="${u.active ? '' : 'inactive'}"><i class="avatar a${i % 3}" aria-hidden="true">${esc([...u.name][0].toUpperCase())}</i>
-        <span>${esc(u.name)}<small>${esc(u.username)}${u.active ? '' : ', login off'}</small></span>
-        <button class="icon-btn edged" data-act="edit-user" data-id="${esc(u.id)}" aria-label="Edit ${esc(u.name)}" title="Edit">${ICONS.edit}</button></li>`).join('')}</ul>` : empty('No employees yet.')}</section>
+      ${users.length ? `<ul class="items">${users.map(row).join('')}</ul>` : empty('No employees yet.')}
+      ${archived.length ? `<details class="archived"><summary>Archived (${archived.length})</summary><ul class="items">${archived.map(row).join('')}</ul></details>` : ''}</section>
     <div><section class="panel">
       ${panelHead(ICONS.tracker, 'Working days', 'Set weekly off days and reminder time')}
       <form data-form="saveSettings"><fieldset><legend>Weekly off days</legend><div class="checks days">${DAYS.map((d, i) =>
@@ -486,7 +579,7 @@ function settingsPage() {
 function pushControl() {
   return {
     on: `<p class="hint">Notifications are on for this device.</p><button class="btn" data-act="push-off">Turn off notifications</button>`,
-    off: `<p class="hint">${isAdmin() ? 'Know when an employee finishes 25%, 50% and 100% of the daily tasks.' : 'Get a message when tasks are still pending.'}</p><button class="btn main" data-act="push-on">Turn on notifications</button>`,
+    off: `<p class="hint">${isStaff() ? 'Know when an employee finishes 25%, 50% and 100% of the daily tasks.' : 'Get a message when tasks are still pending.'}</p><button class="btn main" data-act="push-on">Turn on notifications</button>`,
     blocked: '<p class="hint">Notifications are blocked. Allow them for this site in your browser settings, then reopen the app.</p>',
     none: '<p class="hint">Notifications need the installed app. On iPhone: open in Safari, tap Share, then Add to Home Screen, and open it from there.</p>',
   }[ui.push];
@@ -503,8 +596,8 @@ function profilePage() {
   const appearance = `<section class="panel">${panelHead(ICONS.palette, 'Appearance', 'Choose a theme')}
     <div class="checks choice" role="radiogroup" aria-label="Theme">${radios('theme', [['light', 'Light', 'sun'], ['dark', 'Dark', 'moon'], ['system', 'Auto', 'screen']], theme)}</div>
     <p class="hint">Auto follows your phone or computer.</p></section>`;
-  const notify = `<section class="panel">${isAdmin() ? panelHead(ICONS.bell, 'Team progress', 'A message as employees finish their daily tasks') : panelHead(ICONS.bell, 'Reminders', 'A message when tasks are still pending')}${push}</section>`;
-  const preferences = isAdmin() ? `${notify}${buddyPanel()}<section class="panel">${panelHead(ICONS.tasks, 'Tasks page', 'How the Tasks page opens on this device')}
+  const notify = `<section class="panel">${isStaff() ? panelHead(ICONS.bell, 'Team progress', 'A message as employees finish their daily tasks') : panelHead(ICONS.bell, 'Reminders', 'A message when tasks are still pending')}${push}</section>`;
+  const preferences = isStaff() ? `${notify}${buddyPanel()}<section class="panel">${panelHead(ICONS.tasks, 'Tasks page', 'How the Tasks page opens on this device')}
       <fieldset><legend>View</legend><div class="checks choice two">${radios('view', [['grid', 'Cards', 'grid'], ['list', 'List', 'list']], prefs.view)}</div></fieldset>
       <label class="field">Sort people by<select name="sort">${sortOptions()}</select></label></section>`
     : notify + buddyPanel();
@@ -513,7 +606,7 @@ function profilePage() {
     <section class="banner"><svg class="waves" viewBox="0 0 800 160" preserveAspectRatio="none" aria-hidden="true">
         <path d="M0 160C90 130 150 85 215 92S300 125 370 95 480 25 540 34 620 95 680 85 760 66 800 72V160Z"/><path d="M110 160C200 130 270 105 330 116S430 150 500 142 610 105 680 120 770 145 800 150V160Z"/></svg>
       <div class="photo">${face()}<label title="Change photo">${ICONS.camera}<input type="file" id="photo-input" class="photo-input" accept="image/*" aria-label="Change photo"></label></div>
-      <div class="who"><h2>${esc(data.me.name)}</h2><p>${esc(data.me.username)}</p><span class="role">${isAdmin() ? ICONS.shield : ICONS.profile}${isAdmin() ? 'Administrator' : 'Employee'}</span></div>
+      <div class="who"><h2>${esc(data.me.name)}</h2><p>${esc(data.me.username)}</p><span class="role">${ROLES[data.me.role][1]}${ROLES[data.me.role][0]}</span></div>
       <button class="btn" data-act="edit-name">${ICONS.edit}Edit profile</button></section>
     <div class="tabs" role="group" aria-label="Profile sections">${Object.entries(tabs).map(([k, [n, pic]]) =>
       `<button data-act="section" data-section="${k}" aria-pressed="${k === ui.section}">${pic}${n}</button>`).join('')}</div>
@@ -626,9 +719,8 @@ function render() { draw(); updateBuddy(); }
 function draw() {
   if (!token) { $('#app').innerHTML = loginPage(); return; }
   if (!data) { $('#app').innerHTML = `<main class="login">${BRAND}<p class="empty busy">Loading your tasks…</p></main>`; return; }
-  const tabs = isAdmin() ? { team: 'Team', tasks: 'Tasks', profile: 'Profile', settings: 'Settings' }
-    : { today: 'Today', mine: 'My tasks', tracker: 'Tracker', profile: 'Profile' };
-  const pics = { ...ICONS, today: ICONS.home, mine: ICONS.tasks }, badge = isAdmin() ? 0 : openCount();
+  const tabs = tabsOf();
+  const pics = { ...ICONS, today: ICONS.home, mine: ICONS.tasks }, badge = isStaff() ? 0 : openCount();
   const page = { today: todayPage, mine: minePage, tracker: () => tracker(data.me.id), team: teamPage, tasks: tasksPage, settings: settingsPage, profile: profilePage }[ui.tab];
   const focus = document.activeElement?.closest?.('#app [data-act]');
   const selector = focus && '[data-act]' + Object.entries(focus.dataset).map(([k, v]) => `[data-${k}="${CSS.escape(v)}"]`).join('');
@@ -637,7 +729,7 @@ function draw() {
     : active?.name === 'show' ? '[name=show]:checked' : '';
   $('#app').innerHTML = `<div class="shell"><nav aria-label="Main">${BRAND}${Object.entries(tabs).map(([k, v]) =>
       `<button data-act="tab" data-tab="${k}" ${k === ui.tab ? 'aria-current="page"' : ''}>${pics[k]}<span>${v}</span>${k === 'mine' && badge ? `<em aria-label="${badge} open">${badge}</em>` : ''}</button>`).join('')}
-      <button class="me" data-act="tab" data-tab="profile" title="Open profile"><i>${face()}</i><span><b>${esc(data.me.name)}</b>${isAdmin() ? longDate(data.today) : 'Employee'}</span>${ICONS.next}</button></nav>
+      <button class="me" data-act="tab" data-tab="profile" title="Open profile"><i>${face()}</i><span><b>${esc(data.me.name)}</b>${isStaff() ? longDate(data.today) : 'Employee'}</span>${ICONS.next}</button></nav>
     <main class="${ui.tab === 'tasks' || ['settings', 'profile', 'today', 'mine'].includes(ui.tab) || (ui.tab === 'team' && !ui.person) ? 'wide' : ''}">${page()}</main></div>`;
   if (field) {
     const again = $(field);
@@ -707,11 +799,16 @@ const ACTS = {
     toast(`${name}: ${done[Logic.key(d.task, d.period)] ? 'not done' : 'done'}`);
     return ACTS.tick(d);
   },
+  cheer() {
+    const on = !Buddy.settings.on;
+    Buddy.turn(on); render();
+    toast(on ? 'Task Buddy and chocolate are on' : 'Task Buddy and chocolate are off');
+  },
   'buddy-preview'() { Buddy.preview(); },
   type(d) { ui.type = d.type; render(); },
   'flip-theme'() { Theme.set(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'); render(); },
   alerts() {
-    if (isAdmin()) return progressDialog();
+    if (isStaff()) return progressDialog();
     const late = lateOpen(), open = myTasks().filter(([t, p]) => statusOf(t, p) === 'pending');
     const lines = TYPES.map(type => [open.filter(([t]) => t.type === type).length, type]).filter(([n]) => n);
     $('#dialog').innerHTML = `<h2>Notifications</h2>
@@ -749,11 +846,26 @@ const ACTS = {
   },
   'edit-user'(d) {
     const u = data.users.find(x => x.id === d.id);
-    openForm(esc(u.name), 'resetPassword', hidden('userId', u.id) + (u.active
-      ? input('New password', 'password', 'minlength="6" required autocomplete="off" autocapitalize="none" spellcheck="false"') +
-        '<p class="hint">Turning the login off also stops all tasks of this employee. Past marks stay.</p>'
-      : input('New password', 'password', 'minlength="6" required autocomplete="off"')), 'Set password',
-      `<button type="button" class="btn ${u.active ? 'red' : ''}" data-act="set-active" data-id="${esc(u.id)}" data-on="${u.active ? '' : '1'}">${u.active ? 'Turn login off' : 'Turn login on'}</button>`);
+    $('#dialog').innerHTML = employeeEditor(u);
+    $('#dialog').showModal();
+    fillEditor(u); // not waited for, so the window opens at once
+  },
+  'editor-tab'(d) { showPart(d.panel); },
+  'editor-ask'(d) {
+    const id = esc($('.editor').dataset.user), off = d.ask === 'off', box = $('.editor .ask');
+    box.innerHTML = `<p><b>${off ? 'Deactivate this login?' : 'Archive this employee?'}</b> Their open tasks stop and they are logged out.${off ? '' : ' They move to the Archived list.'} Past marks stay.</p>
+      <button type="button" class="btn red" data-act="${off ? 'set-active' : 'archive-user'}" data-id="${id}" data-on="${off ? '' : '1'}">Yes, ${off ? 'deactivate' : 'archive'}</button><button type="button" class="btn" data-act="editor-keep">No</button>`;
+    box.hidden = false;
+    box.querySelector('.btn:not(.red)').focus();
+  },
+  'editor-keep'() { $('.editor .ask').hidden = true; },
+  async 'archive-user'(d) {
+    await change('archiveUser', { userId: d.id, archived: !!d.on });
+    $('#dialog').close(); toast(d.on ? 'Employee archived' : 'Employee restored. Login is on');
+  },
+  async 'log-out-user'(d) {
+    await api('logOutUser', { userId: d.id });
+    await fillEditor(data.users.find(u => u.id === d.id));
   },
   async 'set-active'(d) {
     await change('setActive', { userId: d.id, active: !!d.on });
@@ -804,7 +916,7 @@ const ACTS = {
   },
 };
 
-const SAVED = { addTask: 'Task added', renameTask: 'Task saved', createUser: 'Login created', resetPassword: 'Password changed', changePassword: 'Password changed', changeName: 'Name changed', changePhoto: 'Photo saved', saveSettings: 'Settings saved', addHoliday: 'Holiday added' };
+const SAVED = { addTask: 'Task added', renameTask: 'Task saved', createUser: 'Login created', saveUser: 'Employee saved', changePassword: 'Password changed', changeName: 'Name changed', changePhoto: 'Photo saved', saveSettings: 'Settings saved', addHoliday: 'Holiday added' };
 async function submit(form) {
   const action = form.dataset.form, f = new FormData(form), args = Object.fromEntries(f);
   for (const many of ['userIds', 'weeklyOff']) if (form.querySelector(`[name=${many}]`)) args[many] = f.getAll(many);
@@ -814,6 +926,7 @@ async function submit(form) {
     if (res.state) accept(res.state, ++loadId); else { render(); await load(''); }
     return checkPush();
   }
+  if (action === 'saveUser') ['active', 'buddy', 'remind', 'progress'].forEach(k => { args[k] = form.elements[k].checked; });
   if (action === 'changePhoto') args.photo = croppedPhoto();
   if (action === 'changePassword') { token = (await api(action, args)).token; store.set('token', token); }
   else await change(action, args);
@@ -824,10 +937,13 @@ async function submit(form) {
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
-  const quick = ['tick', 'cell', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter', 'section', 'alerts', 'flip-theme', 'zoom', 'buddy-preview'].includes(el.dataset.act);
+  const quick = ['tick', 'cell', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter', 'section', 'alerts', 'flip-theme', 'zoom', 'buddy-preview', 'cheer', 'editor-tab', 'editor-ask', 'editor-keep'].includes(el.dataset.act);
   if (!quick) el.disabled = true;
   try { await ACTS[el.dataset.act]({ ...el.dataset }); }
-  catch (err) { toast(err.message); }
+  catch (err) {
+    const error = $('#dialog').open && $('#dialog .error'); // a toast would be hidden behind the window
+    if (error) error.textContent = err.message; else toast(err.message);
+  }
   finally { if (!quick) el.disabled = false; }
 });
 document.addEventListener('keydown', e => {
@@ -839,7 +955,11 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const { name, value } = e.target;
   if (name === 'theme') Theme.set(value);
-  if (name === 'buddy') { Buddy.set(value, e.target.checked); $('#buddy-settings').outerHTML = buddyPanel(); $(`[name=buddy][value=${value}]`).focus(); }
+  if (name === 'role') {
+    $('.editor .can').dataset.role = value;
+    if ($('#role-note')) $('#role-note').hidden = value === 'employee';
+  }
+  if (name === 'buddy' && e.target.closest('#buddy-settings')) { Buddy.set(value, e.target.checked); $('#buddy-settings').outerHTML = buddyPanel(); $(`[name=buddy][value=${value}]`).focus(); }
   if (name === 'buddy-level') Buddy.set('level', value);
   if (name === 'sort') { prefs.sort = value; store.set('prefs', prefs); render(); }
   if (name === 'view') { prefs.view = value; store.set('prefs', prefs); }
@@ -855,8 +975,13 @@ document.addEventListener('input', e => {
   if (e.target.id === 'zoom') zoomTo(Number(e.target.value));
   if (e.target.id !== 'task-search') return;
   ui.search = e.target.value;
-  $('#task-results').innerHTML = isAdmin() ? taskResults() : myResults();
+  $('#task-results').innerHTML = isStaff() ? taskResults() : myResults();
 });
+// A field with a mistake may be in a part that is not open.
+document.addEventListener('invalid', e => {
+  const part = e.target.closest('.editor [data-part]');
+  if (part?.hidden && e.target === part.closest('form').querySelector(':invalid:not(fieldset)')) showPart(part.dataset.part);
+}, true);
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const form = e.target, button = form.querySelector('.btn:not([type=button])'), error = form.querySelector('.error');

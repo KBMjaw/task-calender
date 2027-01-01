@@ -250,6 +250,75 @@ test('admins hear when an employee reaches 25, 50 and 100 percent', () => {
   assert.deepEqual(b.errors, []);
 });
 
+const edit = (u, more) => ({ userId: u.id, name: u.name, username: u.username, role: 'employee', active: true, ...more });
+
+test('edit employee: details are saved, checked and shown to admins only', () => {
+  const { b, admin, priya, users } = office();
+  delete b.sheets.Details; // an office set up before this existed
+  const [p, r] = users, full = { name: 'Priya S', username: 'priya.s', email: 'priya@company.com', phone: '+91 98765 43210', employeeId: 'EMP-001', department: 'Engineering', designation: 'Project Engineer', joined: '2026-01-01', buddy: false };
+  ok(b.call('saveUser', edit(p, full), admin));
+  const saved = ok(b.call('state', {}, admin)).users.find(u => u.id === p.id);
+  for (const k in full) assert.equal(saved[k], full[k], k);
+  const me = ok(b.call('state', {}, priya));
+  assert.equal(me.me.buddy, false);
+  assert.deepEqual(me.users, []);
+  ok(b.call('login', { username: 'priya.s', password: 'secret1' }));
+  for (const wrong of [{ name: '' }, { username: 'a b' }, { username: 'ravi' }, { username: 'admin' }, { email: 'x' }, { email: '=a@b.co' }, { phone: 'abc' }, { phone: '=1+1111' }, { joined: '2026-13-01' }, { role: 'boss' }, { password: '123' }]) {
+    const before = JSON.stringify([b.sheets.Users.data, b.sheets.Details.data]);
+    assert.equal(b.call('saveUser', edit(p, { ...full, ...wrong }), admin).ok, false, JSON.stringify(wrong));
+    assert.equal(JSON.stringify([b.sheets.Users.data, b.sheets.Details.data]), before);
+  }
+  assert.equal(b.call('saveUser', edit(r, { employeeId: 'emp-001' }), admin).ok, false, 'same employee ID');
+  assert.equal(b.call('saveUser', edit(p), priya).ok, false, 'admins only');
+});
+
+test('roles: managers look after tasks, only admins change logins, nobody locks themselves out', () => {
+  const { b, admin, ravi, users, add, tick } = office();
+  const [p, r] = users, id = add('Open shop', 'daily');
+  ok(b.call('addTask', { title: 'Ravi job', type: 'daily', userIds: [r.id] }, admin));
+  ok(b.call('saveUser', edit(r, { role: 'manager', email: 'r@x.in' }), admin));
+  const seen = ok(b.call('state', {}, ravi));
+  assert.deepEqual(seen.users, [{ id: p.id, name: 'priya', username: 'priya', role: 'employee', active: true }]);
+  assert.equal(seen.tasks.find(t => t.title === 'Ravi job').end, '2026-11-30', 'own tasks stop');
+  ok(b.call('addTask', { title: 'By manager', type: 'daily', userIds: [p.id] }, ravi));
+  ok(tick(id, '2026-12-01', ravi));
+  for (const [action, args] of [['saveUser', edit(p)], ['createUser', { name: 'X', username: 'xxx', password: 'secret1' }], ['resetPassword', { userId: p.id, password: 'secret2' }], ['setActive', { userId: p.id }],
+    ['archiveUser', { userId: p.id, archived: true }], ['logOutUser', { userId: p.id }], ['userInfo', { userId: p.id }], ['saveSettings', { weeklyOff: [], reminderHour: 1 }], ['addHoliday', { date: '2026-12-25' }]]) {
+    assert.equal(b.call(action, args, ravi).ok, false, action);
+  }
+  assert.equal(b.call('addTask', { title: 'x', type: 'daily', userIds: [r.id] }, admin).ok, false, 'managers have no tasks');
+  const me = ok(b.call('state', {}, admin)).me;
+  for (const action of ['saveUser', 'setActive', 'archiveUser', 'resetPassword']) assert.equal(b.call(action, { ...edit(me, { role: 'employee', active: false }), archived: true, password: 'secret9' }, admin).ok, false, action);
+  ok(b.call('saveUser', edit(r, { role: 'admin' }), admin));
+  assert.ok(ok(b.call('state', {}, ravi)).users.some(u => u.role === 'admin'));
+  ok(b.call('saveUser', edit(r), admin));
+  assert.deepEqual(ok(b.call('state', {}, ravi)).users, []);
+});
+
+test('archive, restore, log out, password and switches in edit employee', () => {
+  const { b, admin, priya, users, add, tick } = office();
+  const [p] = users, id = add('Open shop', 'daily'), person = () => ok(b.call('state', {}, admin)).users.find(u => u.id === p.id);
+  ok(b.call('subscribe', { endpoint: 'https://fcm.googleapis.com/fcm/send/admin' }, admin));
+  ok(b.call('subscribe', { endpoint: 'https://fcm.googleapis.com/fcm/send/priya' }, priya));
+  ok(b.call('saveUser', edit(p, { remind: false, progress: false }), admin));
+  b.setNow('2026-12-01T12:40:00Z');
+  b.context.sendReminders();
+  ok(tick(id, '2026-12-01'));
+  assert.equal(b.pushes.length, 0, 'both switched off');
+  const info = ok(b.call('userInfo', { userId: p.id }, admin));
+  assert.deepEqual([info.devices, info.alerts, info.lastLogin, info.recent.map(x => [x.title, x.at])], [1, 1, '2026-12-01 10:30', [['Open shop', '2026-12-01 18:10']]]);
+  ok(b.call('logOutUser', { userId: p.id }, admin));
+  assert.equal(b.call('state', {}, priya).code, 'auth');
+  ok(b.call('saveUser', edit(p, { password: 'newsecret' }), admin));
+  assert.equal(b.call('login', { username: 'priya', password: 'secret1' }).ok, false);
+  const again = ok(b.call('login', { username: 'priya', password: 'newsecret' })).token;
+  ok(b.call('archiveUser', { userId: p.id, archived: true }, admin));
+  assert.deepEqual([person().archived, person().active, b.call('state', {}, again).code], [true, false, 'auth']);
+  assert.equal(b.sheets['Done 2026-12'].data.length, 2, 'marks stay');
+  ok(b.call('archiveUser', { userId: p.id, archived: false }, admin));
+  assert.deepEqual([person().archived, person().active], [false, true]);
+});
+
 test('push reminder: right people, once, validly signed', () => {
   const { b, admin, priya, ravi, add, tick } = office();
   const id = add('Open shop', 'daily');

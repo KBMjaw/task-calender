@@ -498,6 +498,11 @@ const Buddy = (() => {
     else if (value && settings.on) play('encourage', 2.5, { say: key === 'level' ? 'Like this?' : 'Got it!' });
     if (!settings.party || !settings.chocolate) stopRain();
   }
+  // The one button in the header: the character with all its celebrations.
+  function turn(on) {
+    if (on) Object.assign(settings, { party: true, chocolate: true });
+    set('on', on);
+  }
   // A look at the celebration from the settings, without any task.
   function preview() {
     if (!settings.on) return;
@@ -507,5 +512,5 @@ const Buddy = (() => {
     pour(false, 3.8); chime([659, 784, 1047]);
   }
 
-  return { update, emit, set, preview, get settings() { return settings; }, get debug() { return { state, prop, seen, running: !!frame, pieces: rain.length, kinds: [...new Set(rain.map(p => p.kind))], pose: { ...pose } }; } };
+  return { update, emit, set, turn, preview, get settings() { return settings; }, get debug() { return { state, prop, seen, running: !!frame, pieces: rain.length, kinds: [...new Set(rain.map(p => p.kind))], pose: { ...pose } }; } };
 })();

@@ -41,11 +41,23 @@ Create their logins in **Settings**, add tasks in **Tasks**, then send them the 
 
 The time zone is India. Change `TIME_ZONE` at the top of the script if needed.
 
+## Roles
+
+Click the pencil next to a person in **Settings** to edit their details, role, password and switches.
+
+| Role | Can do |
+|---|---|
+| Employee | Tick their own tasks and see their own tracker |
+| Manager | See the whole team, give and stop tasks, change marks. No logins or settings |
+| Admin | Everything |
+
+You cannot change your own role or turn off your own login, so one admin always remains. Archived people keep all their marks and can be restored. Contact details are kept in the `Details` sheet and sent to admins only.
+
 ## Task Buddy
 
 A small animated character (`docs/buddy.js`, no library or paid service) in the bottom-right corner. It greets, reminds, and celebrates after the sheet has saved a tick: chocolate and stars for each task, a trophy for the whole day, a medal for the week and a crown for the month. Admins see it celebrate when an employee, or everyone, has finished. Each reward is given once.
 
-Turn parts of it on or off in **Profile > Preferences** (admins also in **Settings**), under **Reward Companion**. It follows the device's reduced-motion setting and stops while the tab is hidden.
+The chocolate button on the Today and Team pages turns it on or off. Change parts of it in **Profile > Preferences** (admins also in **Settings**), under **Reward Companion**. It follows the device's reduced-motion setting and stops while the tab is hidden.
 
 ## Good to know
 
