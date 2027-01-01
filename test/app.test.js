@@ -362,3 +362,10 @@ test('the offline copy holds every file the page loads', () => {
   assert.ok(files.length > 5);
   files.forEach(f => assert.ok(shell.includes(`'${f}'`), f));
 });
+
+test('text sizes are in rem, so the app grows on large screens', () => {
+  for (const f of ['styles.css', 'buddy.css']) {
+    const fixed = fs.readFileSync(path.join(__dirname, '../docs', f), 'utf8').split('\n').filter(l => /font-size: (?!0)[\d.]+px/.test(l) && !l.startsWith('.wheel')); // the tracker is a drawing that scales itself
+    assert.deepEqual(fixed, [], f);
+  }
+});

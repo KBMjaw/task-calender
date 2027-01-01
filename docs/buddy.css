@@ -1,9 +1,9 @@
 /* Task Buddy. The layer never takes taps; only the character does, and only
    while nothing of the page is under it. */
-#buddy { position: fixed; inset: 0; z-index: 1; overflow: clip; pointer-events: none; --size: 78px; --grow: 1; }
+#buddy { position: fixed; inset: 0; z-index: 1; overflow: clip; pointer-events: none; --size: 4.875rem; --grow: 1; }
 #buddy[hidden], #buddy-rain[hidden] { display: none; }
-.buddy-home { position: absolute; right: 8px; bottom: calc(70px + env(safe-area-inset-bottom)); width: var(--size); aspect-ratio: 4 / 5; }
-.buddy-body { display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 20px; background: none; pointer-events: auto; cursor: pointer; transform-origin: 90% 100%; transform: scale(var(--grow)); transition: transform .45s cubic-bezier(.3, 1.4, .5, 1); }
+.buddy-home { position: absolute; right: .5rem; bottom: calc(4.375rem + env(safe-area-inset-bottom)); width: var(--size); aspect-ratio: 4 / 5; }
+.buddy-body { display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 1.25rem; background: none; pointer-events: auto; cursor: pointer; transform-origin: 90% 100%; transform: scale(var(--grow)); transition: transform .45s cubic-bezier(.3, 1.4, .5, 1); }
 .buddy-body svg { display: block; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .bd-rim { fill: none; stroke: transparent; stroke-width: 6; stroke-linejoin: round; }
 [data-theme=dark] .bd-rim { stroke: #7082b8; }
@@ -11,11 +11,11 @@
 #buddy.duck[data-state=idle] .buddy-body { transform: translateY(66%) scale(.8); }
 #buddy.party { --grow: 1.7; }
 #buddy.party .buddy-body { pointer-events: none; }
-.buddy-say { position: absolute; right: 0; bottom: calc(var(--size) * 1.25 * var(--grow) + 12px); width: max-content; max-width: min(230px, 64vw); margin: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 16px 16px 4px 16px; background: var(--surface); color: var(--text); box-shadow: 0 6px 22px rgb(9 15 26 / .16); font-size: 15px; font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; opacity: 0; transform: translateY(8px) scale(.94); transform-origin: 90% 100%; transition: opacity .2s, transform .25s; }
+.buddy-say { position: absolute; right: 0; bottom: calc(var(--size) * 1.25 * var(--grow) + .75rem); width: max-content; max-width: min(14.375rem, 64vw); margin: 0; padding: .625rem .875rem; border: 1px solid var(--line); border-radius: 1rem 1rem .25rem 1rem; background: var(--surface); color: var(--text); box-shadow: 0 .375rem 1.375rem rgb(9 15 26 / .16); font-size: .9375rem; font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; opacity: 0; transform: translateY(.5rem) scale(.94); transform-origin: 90% 100%; transition: opacity .2s, transform .25s; }
 .buddy-say.show { opacity: 1; transform: none; }
 /* Room for a trophy or a crown above the head. */
-#buddy.party .buddy-say { bottom: calc(var(--size) * 1.25 * var(--grow) + 22px); }
-#buddy.party[data-state=victory] .buddy-say { bottom: calc(var(--size) * 1.25 * var(--grow) + 74px); }
+#buddy.party .buddy-say { bottom: calc(var(--size) * 1.25 * var(--grow) + 1.375rem); }
+#buddy.party[data-state=victory] .buddy-say { bottom: calc(var(--size) * 1.25 * var(--grow) + 4.625rem); }
 #buddy-rain { position: fixed; inset: 0; z-index: 4; width: 100%; height: 100%; pointer-events: none; }
 
 /* The finished task's own progress sign. */
@@ -27,25 +27,25 @@ svg .just-done { transform-box: fill-box; transform-origin: center; }
 @keyframes just-grew { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
 /* Settings */
-.switches { display: grid; gap: 2px; margin: 0 0 14px; padding: 0; list-style: none; }
-.switches label { display: flex; align-items: center; gap: 14px; min-height: 48px; cursor: pointer; font-weight: 550; }
+.switches { display: grid; gap: 2px; margin: 0 0 .875rem; padding: 0; list-style: none; }
+.switches label { display: flex; align-items: center; gap: .875rem; min-height: 3rem; cursor: pointer; font-weight: 550; }
 .switches label > span { flex: 1; }
-.switches small { display: block; color: var(--muted); font-size: 14px; font-weight: 400; }
-.switches input { flex: none; appearance: none; position: relative; width: 46px; height: 27px; margin: 0; border: 0; border-radius: 14px; background: var(--edge); cursor: pointer; transition: background .15s; }
-.switches input::before { content: ''; position: absolute; top: 3px; left: 3px; width: 21px; height: 21px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switches small { display: block; color: var(--muted); font-size: .875rem; font-weight: 400; }
+.switches input { flex: none; appearance: none; position: relative; width: 2.875rem; height: 1.6875rem; margin: 0; border: 0; border-radius: .875rem; background: var(--edge); cursor: pointer; transition: background .15s; }
+.switches input::before { content: ''; position: absolute; top: 3px; left: 3px; width: 1.3125rem; height: 1.3125rem; border-radius: 50%; background: #fff; transition: transform .15s; }
 .switches input:checked { background: var(--primary); }
-.switches input:checked::before { transform: translateX(19px); }
+.switches input:checked::before { transform: translateX(1.1875rem); }
 .switches input:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .switches :disabled, .switches label:has(:disabled) { opacity: .5; cursor: default; }
 
 /* The end of a long page can always scroll clear of the character. */
-.has-buddy main:not(.login) { padding-bottom: calc(180px + env(safe-area-inset-bottom)); }
+.has-buddy main:not(.login) { padding-bottom: calc(11.25rem + env(safe-area-inset-bottom)); }
 @media (min-width: 600px) { #buddy { --size: 96px; } .buddy-home { right: 18px; } }
 @media (min-width: 860px) {
-  #buddy { --size: 112px; }
+  #buddy { --size: 7rem; }
   #buddy.party { --grow: 1.85; }
-  .buddy-home { right: 24px; bottom: 12px; }
-  .has-buddy .shell > main:not(.login) { padding-bottom: 160px; }
+  .buddy-home { right: 1.5rem; bottom: .75rem; }
+  .has-buddy .shell > main:not(.login) { padding-bottom: 10rem; }
 }
 @media (max-height: 520px) { #buddy { --size: 64px; } #buddy.party { --grow: 1.4; } }
 @media (prefers-reduced-motion: reduce) {

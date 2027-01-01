@@ -256,7 +256,9 @@ const Buddy = (() => {
     ...Object.fromEntries(['#4f7cff', '#f3b937', '#ff7f96', '#43c59e'].map((color, i) => ['confetti' + i, sprite(8, 12, g => { g.fillStyle = color; g.beginPath(); g.roundRect(0, 0, 8, 12, 2); g.fill(); })])),
   });
 
+  let unit = 1; // how much larger than normal the app is drawn on this screen
   function sizeCanvas() {
+    unit = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
     ratio = min(devicePixelRatio || 1, 2);
     canvas.width = innerWidth * ratio; canvas.height = innerHeight * ratio;
   }
@@ -264,12 +266,12 @@ const Buddy = (() => {
     if (calm.matches || !settings.party || rain.length > 300) return;
     sprites ??= makeSprites();
     if (!rain.length) { canvas.hidden = false; pen = canvas.getContext('2d'); sizeCanvas(); }
-    const wide = min(1.4, max(0.6, innerWidth / 1000)), many = amount().rain * (big ? 1.7 : 1) * wide;
+    const wide = min(1.4, max(0.6, innerWidth / unit / 1000)), many = amount().rain * (big ? 1.7 : 1) * wide;
     const add = (kind, count, size, fall) => {
       for (let i = 0; i < min(70, Math.round(count * many)); i++) {
         const delay = Math.random() * (seconds - 2.4);
-        rain.push({ img: sprites[kind === 'confetti' ? 'confetti' + i % 4 : kind], kind, size: size * (0.75 + Math.random() * 0.5) * (big ? 1.15 : 1),
-          x: Math.random() * innerWidth, y: -70, vy: fall * (0.8 + Math.random() * 0.4) * max(0.75, innerHeight / 850), sway: 10 + Math.random() * 25, phase: Math.random() * 7,
+        rain.push({ img: sprites[kind === 'confetti' ? 'confetti' + i % 4 : kind], kind, size: unit * size * (0.75 + Math.random() * 0.5) * (big ? 1.15 : 1),
+          x: Math.random() * innerWidth, y: -70 * unit, vy: fall * (0.8 + Math.random() * 0.4) * max(0.75, innerHeight / 850), sway: 10 + Math.random() * 25, phase: Math.random() * 7,
           angle: Math.random() * 7, spin: (Math.random() - 0.5) * 5, flip: 2 + Math.random() * 3, age: -delay, life: seconds - delay });
       }
     };
@@ -278,7 +280,7 @@ const Buddy = (() => {
     add('confetti', 24, 1, 230);
     for (let i = 0; i < Math.round(18 * many); i++) { // sparkles twinkle where they are
       const delay = Math.random() * (seconds - 1);
-      rain.push({ img: sprites.sparkle, kind: 'sparkle', size: 0.7 + Math.random(), x: Math.random() * innerWidth, y: Math.random() * innerHeight * 0.85, vy: 0, sway: 0, phase: 0, angle: 0, spin: 1, flip: 0, age: -delay, life: 0.9 });
+      rain.push({ img: sprites.sparkle, kind: 'sparkle', size: unit * (0.7 + Math.random()), x: Math.random() * innerWidth, y: Math.random() * innerHeight * 0.85, vy: 0, sway: 0, phase: 0, angle: 0, spin: 1, flip: 0, age: -delay, life: 0.9 });
     }
   }
   function drawRain(dt) {
@@ -287,7 +289,7 @@ const Buddy = (() => {
     if (slow > 12) { rain = rain.filter((p, i) => p.kind === 'chocolate' || i % 2); slow = 0; }
     pen.setTransform(ratio, 0, 0, ratio, 0, 0);
     pen.clearRect(0, 0, innerWidth, innerHeight);
-    rain = rain.filter(p => (p.age += dt) < p.life && p.y < innerHeight + 80);
+    rain = rain.filter(p => (p.age += dt) < p.life && p.y < innerHeight + 80 * unit);
     for (const p of rain) {
       if (p.age < 0) continue;
       p.y += p.vy * dt; p.angle += p.spin * dt;
