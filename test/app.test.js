@@ -369,3 +369,30 @@ test('text sizes are in rem, so the app grows on large screens', () => {
     assert.deepEqual(fixed, [], f);
   }
 });
+
+test('task order: admins and managers can change it, everyone sees it, nothing else moves', () => {
+  const { b, admin, priya, users, add, tick } = office();
+  const [p, r] = users, ids = ['A', 'B', 'C'].map(t => add(t, 'daily')), week = add('W', 'weekly');
+  b.sheets.Tasks.data.forEach(row => row.splice(6)); // a sheet from before the order could be changed
+  for (const k in b.cache) delete b.cache[k];
+  const order = (token = admin, type = 'daily') => ok(b.call('state', {}, token)).tasks.filter(t => t.type === type && t.userId === p.id && !t.end).map(t => t.title).join('');
+  const move = (taskIds, token = admin, more) => b.call('reorderTasks', { userId: p.id, type: 'daily', taskIds, ...more }, token);
+  assert.equal(order(), 'ABC');
+  ok(tick(ids[0], '2026-12-01'));
+  const before = b.sheets.Tasks.data.map(x => x.slice(0, 6).join());
+  ok(move([ids[2], ids[0], ids[1]]));
+  assert.deepEqual([order(), order(priya), order(admin, 'weekly')], ['CAB', 'CAB', 'W']);
+  assert.deepEqual(b.sheets.Tasks.data.map(x => x.slice(0, 6).join()), before, 'only the order column changed');
+  assert.ok(ok(b.call('state', {}, priya)).done.includes(ids[0] + '|2026-12-01'));
+  add('D', 'daily');
+  assert.equal(order(), 'CABD', 'a new task goes last');
+  ok(move([ids[1], ids[2], ids[0]])); // sent by an app that has not seen D yet
+  assert.equal(order(), 'BCAD');
+  ok(b.call('renameTask', { taskId: ids[2], title: 'X' }, admin));
+  ok(b.call('stopTask', { taskId: ids[1] }, admin));
+  assert.equal(order(), 'XAD');
+  ok(move([ids[0], ids[1], ids[0], ids[2]])); // stopped and repeated ids are ignored
+  assert.equal(order(), 'AXD');
+  for (const bad of [move(ids, priya), move([]), move('x'), move([week]), move(ids, admin, { userId: r.id }), move(ids, admin, { userId: 'nobody' })]) assert.equal(bad.ok, false);
+  assert.equal(order(), 'AXD');
+});

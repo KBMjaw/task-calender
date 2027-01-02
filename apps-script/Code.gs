@@ -51,7 +51,7 @@ function resetAdminPassword() {
 
 var TABLES = {
   Users: ['id', 'name', 'username', 'role', 'active', 'salt', 'hash'],
-  Tasks: ['id', 'userId', 'title', 'type', 'start', 'end'],
+  Tasks: ['id', 'userId', 'title', 'type', 'start', 'end', 'rank'], // rank: place in the list, empty = at the end
   Settings: ['key', 'value'],
   Holidays: ['date', 'name'],
   Sessions: ['tokenHash', 'userId', 'expires'],
@@ -434,7 +434,7 @@ var ACTIONS = {
           user.archived = d.archived === 'yes';
           return user;
         }),
-      tasks: tasks.map(function (t) {
+      tasks: tasks.slice().sort(function (a, b) { return rank_(a) - rank_(b); }).map(function (t) {
         return { id: t.id, userId: t.userId, title: t.title, type: t.type, start: t.start, end: t.end };
       }),
       done: Object.keys(done).filter(function (k) { return mine[k.split('|')[0]]; }),
@@ -582,6 +582,26 @@ var ACTIONS = {
     update_('Tasks', task);
   } },
 
+  // The open tasks of one person and type, in their new order.
+  reorderTasks: { access: 'staff', writes: true, run: function (req) {
+    var user = employee_(req.userId), ids = Array.isArray(req.taskIds) ? req.taskIds.map(String) : [];
+    var rows = rows_('Tasks'), place = {};
+    var open = rows.filter(function (t) { return t.userId === user.id && t.type === req.type && !t.end; })
+      .sort(function (a, b) { return rank_(a) - rank_(b); });
+    ids = ids.filter(function (id, i) { return ids.indexOf(id) === i && open.some(function (t) { return t.id === id; }); });
+    if (!ids.length) fail_('Task not found');
+    // Tasks added meanwhile are not in the list yet; they stay at the end.
+    open.forEach(function (t) { if (ids.indexOf(t.id) < 0) ids.push(t.id); });
+    ids.forEach(function (id, i) { place[id] = String(i + 1); });
+    // One write for the whole column, however many tasks moved.
+    var sheet = sheet_('Tasks'), last = rows[rows.length - 1]._row, column = [];
+    for (var i = 0; i < last; i++) column.push(['']);
+    column[0][0] = 'rank';
+    rows.forEach(function (t) { column[t._row - 1][0] = place[t.id] || t.rank || ''; });
+    changed_('Tasks');
+    sheet.getRange(1, TABLES.Tasks.indexOf('rank') + 1, last, 1).setNumberFormat('@').setValues(column);
+  } },
+
   stopTask: { access: 'staff', writes: true, run: function (req) {
     stopTask_(find_('Tasks', req.taskId, 'Task'));
   } },
@@ -640,6 +660,7 @@ var ACTIONS = {
 };
 
 // Ends a task yesterday: past days keep their marks, today no longer asks for it.
+function rank_(task) { return Number(task.rank) || 1e9; }
 function stopTask_(task) {
   if (task.end) return;
   task.end = Logic.addDays(today_(), -1);

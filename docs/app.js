@@ -39,6 +39,7 @@ function signedOut() {
 }
 function useData(d) {
   data = d;
+  Object.values(unsavedOrders).forEach(putInOrder);
   done = Object.fromEntries(d.done.map(k => [k, true]));
   ui.month = d.month;
   months[d.month] = d;
@@ -48,6 +49,7 @@ function useData(d) {
 const tabsOf = () => isStaff() ? { team: 'Team', tasks: 'Tasks', profile: 'Profile', ...(isAdmin() && { settings: 'Settings' }) }
   : { today: 'Today', mine: 'My tasks', tracker: 'Tracker', profile: 'Profile' };
 let loadId = 0, loadedAt = 0, saving = 0, stale = false, tickQueue = Promise.resolve();
+const unsavedOrders = {}; // task order on its way to the sheet, by person and type
 let months = {}; // months already seen, so going back to one is instant
 async function load(month = ui.month) {
   const id = ++loadId, user = token;
@@ -182,6 +184,7 @@ const ICONS = {
   minus: icon('<path d="M5 12h14"/>'),
   plus: icon('<path d="M12 5v14M5 12h14"/>'),
   edit: icon('<path d="m4 20 .9-4.1L16.2 4.6a1.9 1.9 0 0 1 2.7 0l.5.5a1.9 1.9 0 0 1 0 2.7L8.1 19.1zM14 6.8l3.2 3.2"/>'),
+  grip: icon('<path d="M9 5.500h.01M15 5.500h.01M9 12h.01M15 12h.01M9 18.500h.01M15 18.500h.01" stroke-width="2.800"/>'),
   grid: icon('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>'),
   list: icon('<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>'),
   next: icon('<path d="m9.5 5 7 7-7 7"/>'),
@@ -424,9 +427,9 @@ const SORTS = { az: 'Name (A-Z)', za: 'Name (Z-A)', most: 'Most tasks', pending:
 const sortOptions = () => Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${k === prefs.sort ? 'selected' : ''}>${v}</option>`).join('');
 const openTasks = () => { const ids = new Set(activeUsers().map(u => u.id)); return data.tasks.filter(t => !t.end && ids.has(t.userId)); };
 
-function taskRow(t, user, sub) {
+function taskRow(t, user, sub, movable) {
   const period = Logic.periodOf(t.type, data.today), s = statusOf(t, period);
-  return `<li class="task s-${s}"><button class="check" data-act="tick" data-task="${esc(t.id)}" data-period="${period}"
+  return `<li class="task s-${s}" data-id="${esc(t.id)}" data-user="${esc(user.id)}">${movable ? `<button class="grip" data-act="grip" data-id="${esc(t.id)}" aria-label="Move ${esc(t.title)}, ${esc(user.name)}. Use the up and down arrow keys" title="Drag to change the order">${ICONS.grip}</button>` : ''}<button class="check" data-act="tick" data-task="${esc(t.id)}" data-period="${period}"
       aria-pressed="${s === 'done'}" aria-label="${esc(t.title)}, ${esc(user.name)}: ${stateName(s, t.type, period)}" ${canTick(t, period) ? '' : 'disabled'}>
       <span class="box" aria-hidden="true">${MARKS[s] || ''}</span></button>
     <span class="name">${esc(t.title)}<small>${sub}${s === 'done' ? ', done' : s === 'off' ? `, ${t.type === 'daily' && !(period in data.settings.holidays) ? dayName(period) : 'leave'}` : ''}</small></span>
@@ -447,7 +450,7 @@ function taskResults() {
   if (prefs.sort === 'za') people.reverse();
   if (prefs.sort === 'most') people.sort((a, b) => b.list.length - a.list.length);
   if (prefs.sort === 'pending') people.sort((a, b) => b.pending - a.pending);
-  const rows = people.flatMap(p => p.list.map(t => taskRow(t, p.user, esc(p.user.name))));
+  const rows = people.flatMap(p => p.list.map(t => taskRow(t, p.user, esc(p.user.name), p.list.length > 1)));
   return `<div class="bar"><h2>${ICONS.team}People (${people.length})</h2>
       <div class="segment" role="group" aria-label="View">${['grid', 'list'].map(v =>
         `<button data-act="view" data-view="${v}" aria-pressed="${prefs.view === v}" aria-label="${v === 'grid' ? 'Cards' : 'List'}">${ICONS[v]}</button>`).join('')}</div>
@@ -456,7 +459,7 @@ function taskResults() {
       : prefs.view === 'list' ? (rows.length ? `<ul class="rows">${rows.join('')}</ul>` : empty(`No ${ui.type} tasks given.`))
       : `<div class="people">${people.map(({ user, list }) => `<section class="card">
           <div class="card-head">${ICONS.profile}<h3>${esc(user.name)}</h3><span class="pill">${list.length} ${list.length === 1 ? 'task' : 'tasks'}</span></div>
-          ${list.length ? `<ul class="rows">${list.map(t => taskRow(t, user, NAMES[t.type])).join('')}</ul>` : `<p class="none">No ${ui.type} tasks</p>`}</section>`).join('')}</div>`}`;
+          ${list.length ? `<ul class="rows">${list.map(t => taskRow(t, user, NAMES[t.type], list.length > 1)).join('')}</ul>` : `<p class="none">No ${ui.type} tasks</p>`}</section>`).join('')}</div>`}`;
 }
 
 function tasksPage() {
@@ -717,6 +720,8 @@ function loginPage() {
 
 function render() { draw(); updateBuddy(); }
 function draw() {
+  if (drag && token) { drag.late = true; return; } // drawn after the drop
+  drag = null;
   if (!token) { $('#app').innerHTML = loginPage(); return; }
   if (!data) { $('#app').innerHTML = `<main class="login">${BRAND}<p class="empty busy">Loading your tasks…</p></main>`; return; }
   const tabs = tabsOf();
@@ -799,6 +804,7 @@ const ACTS = {
     toast(`${name}: ${done[Logic.key(d.task, d.period)] ? 'not done' : 'done'}`);
     return ACTS.tick(d);
   },
+  grip() {}, // moved by dragging or with the arrow keys, see below
   cheer() {
     const on = !Buddy.settings.on;
     Buddy.turn(on); render();
@@ -937,7 +943,7 @@ async function submit(form) {
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
-  const quick = ['tick', 'cell', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter', 'section', 'alerts', 'flip-theme', 'zoom', 'buddy-preview', 'cheer', 'editor-tab', 'editor-ask', 'editor-keep'].includes(el.dataset.act);
+  const quick = ['tick', 'cell', 'tab', 'day', 'person', 'back', 'close', 'type', 'view', 'filter', 'section', 'alerts', 'flip-theme', 'zoom', 'buddy-preview', 'cheer', 'grip', 'editor-tab', 'editor-ask', 'editor-keep'].includes(el.dataset.act);
   if (!quick) el.disabled = true;
   try { await ACTS[el.dataset.act]({ ...el.dataset }); }
   catch (err) {
@@ -951,6 +957,101 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     e.target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   }
+});
+
+/* ---------- Order of the tasks ---------- */
+
+// Puts these tasks in this order, in the places they already take in the list.
+function putInOrder(ids) {
+  const by = new Map(data.tasks.map(t => [t.id, t])), next = ids.filter(id => by.has(id)), moving = new Set(next);
+  let i = 0;
+  data.tasks = data.tasks.map(t => moving.has(t.id) ? by.get(next[i++]) : t);
+}
+async function moveTask(id, steps, shown) {
+  const task = data.tasks.find(t => t.id === id), from = shown.indexOf(id), moved = shown.filter(x => x !== id);
+  moved.splice(from + steps, 0, id);
+  const before = data.tasks.filter(t => !t.end && t.userId === task.userId && t.type === task.type).map(t => t.id);
+  let i = 0;
+  const ids = before.map(x => shown.includes(x) ? moved[i++] : x); // tasks hidden by a search keep their place
+  const key = task.userId + task.type, user = token;
+  const apply = order => { putInOrder(order); months = { [data.month]: data }; store.set('state', data); render(); };
+  unsavedOrders[key] = ids; loadId++; saving++;
+  apply(ids);
+  const sent = tickQueue.then(() => api('reorderTasks', { userId: task.userId, type: task.type, taskIds: ids }));
+  tickQueue = sent.catch(() => {});
+  try { await sent; if (unsavedOrders[key] === ids) delete unsavedOrders[key]; }
+  catch (e) {
+    if (unsavedOrders[key] === ids) { delete unsavedOrders[key]; if (data && user === token) apply(before); }
+    stale = true; // show what the sheet really has
+    throw e;
+  }
+  finally { if (!--saving && stale && token) { stale = false; load().catch(() => {}); } }
+}
+
+// By the dots with a finger, by the whole row with a mouse.
+let drag = null;
+document.addEventListener('pointerdown', e => {
+  const row = e.target.closest?.('.task:has(.grip)');
+  if (!row || drag || e.button || !e.isPrimary) return;
+  if (!e.target.closest('.grip') && (e.pointerType !== 'mouse' || e.target.closest('button'))) return;
+  const rows = [...row.parentNode.children].filter(r => r.dataset.user === row.dataset.user), from = rows.indexOf(row);
+  drag = { row, rows, from, to: from, pointer: e.pointerId, y: e.clientY, start: e.clientY + scrollY, moving: false,
+    boxes: rows.map(r => { const b = r.getBoundingClientRect(); return { top: b.top + scrollY, height: b.height }; }) };
+});
+document.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.pointer) return;
+  drag.y = e.clientY;
+  if (!drag.moving) {
+    if (Math.abs(drag.y + scrollY - drag.start) < 5) return;
+    drag.moving = true;
+    drag.row.classList.add('dragging');
+    drag.row.parentNode.classList.add('sorting');
+    drag.row.setPointerCapture(e.pointerId);
+    requestAnimationFrame(scrollWhileDragging);
+  }
+  placeDragged();
+});
+function placeDragged() {
+  const { rows, boxes, from } = drag, me = boxes[from], last = boxes.at(-1);
+  const top = Math.max(boxes[0].top, Math.min(last.top + last.height - me.height, me.top + drag.y + scrollY - drag.start));
+  const middle = b => b.top + b.height / 2;
+  let to = from;
+  while (to < rows.length - 1 && top + me.height > middle(boxes[to + 1])) to++;
+  while (to > 0 && top < middle(boxes[to - 1])) to--;
+  drag.to = to;
+  rows.forEach((r, i) => {
+    const by = i === from ? top - me.top : i > from && i <= to ? -me.height : i < from && i >= to ? me.height : 0;
+    r.style.transform = by ? `translateY(${by}px)` : '';
+  });
+}
+// Near the top or bottom edge the page moves along, for long lists.
+function scrollWhileDragging() {
+  if (!drag?.moving) return;
+  const edge = 90, below = drag.y - (innerHeight - edge), above = edge - drag.y, before = scrollY;
+  if (below > 0 || above > 0) scrollBy(0, below > 0 ? Math.min(14, below / 5) : -Math.min(14, above / 5));
+  if (scrollY !== before) placeDragged();
+  requestAnimationFrame(scrollWhileDragging);
+}
+function endDrag(keep) {
+  const { row, rows, from, to, moving, late } = drag;
+  drag = null;
+  if (!moving) return late ? render() : undefined;
+  rows.forEach(r => { r.style.transform = ''; });
+  row.classList.remove('dragging'); row.parentNode.classList.remove('sorting');
+  if (keep && to !== from) moveTask(row.dataset.id, to - from, rows.map(r => r.dataset.id)).catch(err => toast(err.message));
+  else if (late) render();
+}
+document.addEventListener('pointerup', e => { if (e.pointerId === drag?.pointer) endDrag(true); });
+document.addEventListener('pointercancel', e => { if (e.pointerId === drag?.pointer) endDrag(false); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && drag) return endDrag(false);
+  const steps = { ArrowUp: -1, ArrowDown: 1 }[e.key], row = steps && !drag && e.target.closest?.('.grip')?.closest('.task');
+  if (!row) return;
+  e.preventDefault();
+  const shown = [...row.parentNode.children].filter(r => r.dataset.user === row.dataset.user).map(r => r.dataset.id), place = shown.indexOf(row.dataset.id) + steps;
+  if (place < 0 || place >= shown.length) return;
+  moveTask(row.dataset.id, steps, shown).catch(err => toast(err.message));
+  toast(`Place ${place + 1} of ${shown.length}`);
 });
 document.addEventListener('change', e => {
   const { name, value } = e.target;

@@ -154,6 +154,13 @@ section { margin-bottom: 1.75rem; }
 .task { display: flex; align-items: center; min-height: 3.75rem; padding: .25rem 2px .25rem .25rem; }
 .task .name { flex: 1; min-width: 0; padding: .25rem 0 .25rem .375rem; overflow-wrap: anywhere; font-weight: 600; line-height: 1.3; }
 .task small { font-weight: 400; }
+.task:has(.grip) { padding-left: 0; }
+.grip { flex: none; display: grid; place-items: center; width: 1.75rem; height: 2.75rem; margin-right: -.375rem; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--edge); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.grip svg { width: 1.125rem; height: 1.25rem; }
+.sorting { cursor: grabbing; -webkit-user-select: none; user-select: none; }
+.sorting .task { transition: transform .15s; }
+.sorting .dragging { position: relative; z-index: 1; background: var(--tint); box-shadow: 0 4px 16px rgb(9 15 26 / .2); transition: none; }
+.sorting * { cursor: grabbing; }
 .check { flex: none; width: 2.75rem; height: 2.75rem; display: grid; place-items: center; padding: 0; border: 0; border-radius: .625rem; background: none; }
 .check .box { width: 1.5rem; height: 1.5rem; font-size: .875rem; }
 
@@ -349,6 +356,11 @@ main.login { max-width: 25.75rem; min-height: 100dvh; margin: 0 auto; padding-bl
 .login .panel { padding: 1.5rem 1.375rem; }
 .login h1 { margin-bottom: 1.125rem; font-size: 1.5rem; }
 .login .btn { width: 100%; min-height: 3rem; }
+/* On the login page the eye also says what it does. */
+.login .password-toggle { grid-auto-flow: column; gap: .375rem; width: auto; padding: 0 .75rem; color: var(--link); font-size: .9375rem; font-weight: 600; }
+.login .password-toggle::after { content: 'Show'; }
+.login .password-toggle[aria-pressed=true]::after { content: 'Hide'; }
+.login .password-control > input { padding-right: 6rem; }
 .login .hint { margin: 0; text-align: center; }
 .login .empty { border: 0; text-align: center; }
 
@@ -568,4 +580,4 @@ dialog:has(.editor) { padding: 0; overflow: hidden; }
 @container page (min-width: 135rem) {
   .todo.cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
-@media (prefers-reduced-motion: reduce) { .busy::after { animation-duration: 3s; } }
+@media (prefers-reduced-motion: reduce) { .sorting .task { transition: none; } .busy::after { animation-duration: 3s; } }
